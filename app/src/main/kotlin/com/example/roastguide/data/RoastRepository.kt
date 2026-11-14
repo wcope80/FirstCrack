@@ -1,0 +1,36 @@
+package com.example.roastguide.data
+
+import com.example.roastguide.data.local.RoastDao
+import com.example.roastguide.data.local.RoastSessionEntity
+import com.example.roastguide.data.local.RoastWithReadings
+import com.example.roastguide.data.local.TemperatureReadingEntity
+import kotlinx.coroutines.flow.Flow
+
+class RoastRepository(private val dao: RoastDao) {
+
+    fun getAllSessions(): Flow<List<RoastSessionEntity>> = dao.getAllSessions()
+
+    fun getSessionWithReadings(sessionId: Long): Flow<RoastWithReadings?> =
+        dao.getSessionWithReadings(sessionId)
+
+    suspend fun getSessionWithReadingsOnce(sessionId: Long): RoastWithReadings? =
+        dao.getSessionWithReadingsOnce(sessionId)
+
+    fun getReadingsForSession(sessionId: Long): Flow<List<TemperatureReadingEntity>> =
+        dao.getReadingsForSession(sessionId)
+
+    suspend fun createSession(session: RoastSessionEntity): Long =
+        dao.insertSession(session)
+
+    suspend fun updateSession(session: RoastSessionEntity) =
+        dao.updateSession(session)
+
+    suspend fun deleteSession(session: RoastSessionEntity) =
+        dao.deleteSession(session)
+
+    suspend fun addReading(reading: TemperatureReadingEntity) =
+        dao.insertReading(reading)
+
+    suspend fun addReadings(readings: List<TemperatureReadingEntity>) =
+        dao.insertReadings(readings)
+}
