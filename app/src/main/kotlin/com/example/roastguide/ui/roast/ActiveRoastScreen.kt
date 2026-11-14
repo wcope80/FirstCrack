@@ -39,6 +39,7 @@ import com.example.roastguide.R
 import com.example.roastguide.data.RoastRepository
 import com.example.roastguide.data.TemperatureUnit
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val ROAST_LEVELS = listOf(
@@ -330,6 +331,12 @@ fun ActiveRoastScreen(
                             enabled = uiState.recordings.isNotEmpty(),
                             unit = unit
                         )
+                    }
+
+                    uiState.roastFeedback?.let { feedback ->
+                        item {
+                            RoastFeedbackCard(feedback = feedback, unit = unit)
+                        }
                     }
 
                     val chargeTemp = uiState.chargeTempInput.toDoubleOrNull()
@@ -1153,6 +1160,58 @@ private fun TemperatureEntryCard(entry: TempEntry, unit: TemperatureUnit, label:
         unit = unit,
         label = label
     )
+}
+
+@Composable
+private fun RoastFeedbackCard(feedback: RoastFeedbackUi, unit: TemperatureUnit) {
+    val deltaDisplay = unit.fromFahrenheit(abs(feedback.tempDeltaF))
+    val deltaText = when {
+        feedback.withinTolerance -> "On plan"
+        feedback.tempDeltaF > 0 -> String.format(Locale.US, "%.1f%s above plan", deltaDisplay, unit.symbol)
+        else -> String.format(Locale.US, "%.1f%s below plan", deltaDisplay, unit.symbol)
+    }
+    val statusColor = when {
+        feedback.withinTolerance -> MaterialTheme.colorScheme.tertiary
+        feedback.tempDeltaF > 0 -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    fun formatRor(rorFPerMin: Double?): String {
+        if (rorFPerMin == null) return "—"
+        val value = if (unit == TemperatureUnit.CELSIUS) rorFPerMin / 1.8 else rorFPerMin
+        return String.format(Locale.US, "%.1f%s/min", value, unit.symbol)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Plan Tracking",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = deltaText,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Bold,
+                color = statusColor
+            )
+            Text(
+                text = "ROR now: ${formatRor(feedback.actualRorFPerMin)}  •  Plan ROR: ${formatRor(feedback.planRorFPerMin)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable

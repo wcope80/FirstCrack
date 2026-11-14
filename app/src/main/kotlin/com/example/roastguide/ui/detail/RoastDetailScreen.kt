@@ -31,6 +31,7 @@ import com.example.roastguide.data.RoastRepository
 import com.example.roastguide.data.TemperatureUnit
 import com.example.roastguide.data.local.RoastWithReadings
 import com.example.roastguide.data.local.TemperatureReadingEntity
+import com.example.roastguide.domain.roast.RoastPlan
 import com.example.roastguide.ui.theme.ReferenceCurve
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -275,13 +276,20 @@ private fun RoastDetailContent(
                         readings = roast.readings,
                         firstCrackSeconds = roast.session.firstCrackSeconds,
                         chargeTempF = roast.session.chargeTempF,
+                        targetDropTempF = roast.session.targetDropTempF,
+                        targetDurationSeconds = roast.session.targetDurationSeconds,
                         temperatureUnit = temperatureUnit,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(220.dp)
                     )
                     Spacer(Modifier.height(8.dp))
-                    ChartLegend(hasFirstCrack = roast.session.firstCrackSeconds != null)
+                    val hasTargetPlan = roast.session.targetDropTempF != null &&
+                        roast.session.targetDurationSeconds != null
+                    ChartLegend(
+                        hasFirstCrack = roast.session.firstCrackSeconds != null,
+                        hasTargetPlan = hasTargetPlan
+                    )
                 }
             }
         }
@@ -356,6 +364,8 @@ private fun TemperatureCurveChart(
     readings: List<TemperatureReadingEntity>,
     firstCrackSeconds: Int?,
     chargeTempF: Double?,
+    targetDropTempF: Double?,
+    targetDurationSeconds: Int?,
     temperatureUnit: TemperatureUnit,
     modifier: Modifier = Modifier
 ) {
@@ -381,14 +391,32 @@ private fun TemperatureCurveChart(
             val sortedReadings = readings.sortedBy { it.timestampSeconds }
             val hasCharge = chargeTempF != null
             val chartStart = 0f
+
+            val turningPoint = sortedReadings.first()
+            val plan = RoastPlan.build(
+                anchorTimeSec = turningPoint.timestampSeconds,
+                anchorTempF = turningPoint.temperatureF,
+                targetTimeSec = targetDurationSeconds,
+                targetTempF = targetDropTempF
+            )
+            val planEndSec = plan?.targetTimeSec?.toFloat() ?: 0f
             val maxTime = maxOf(
                 sortedReadings.maxOf { it.timestampSeconds }.toFloat(),
                 (firstCrackSeconds ?: 0).toFloat(),
+                planEndSec,
                 1f
             )
 
-            val referenceTemps = ReferenceProfile.mediumRoast.map {
-                temperatureUnit.fromFahrenheit(it.temperatureF.toDouble()).toFloat()
+            val referenceTemps = if (plan != null) {
+                val samples = 24
+                (0..samples).map { i ->
+                    val t = plan.anchorTimeSec + ((plan.targetTimeSec - plan.anchorTimeSec) * i / samples)
+                    temperatureUnit.fromFahrenheit(plan.tempAt(t)).toFloat()
+                }
+            } else {
+                ReferenceProfile.mediumRoast.map {
+                    temperatureUnit.fromFahrenheit(it.temperatureF.toDouble()).toFloat()
+                }
             }
             val readingTemps = sortedReadings.map {
                 temperatureUnit.fromFahrenheit(it.temperatureF).toFloat()
@@ -424,14 +452,25 @@ private fun TemperatureCurveChart(
                 )
             }
 
-            // Reference profile, aligned with this roast's turning point through to its end.
-            val referenceStart = sortedReadings.first().timestampSeconds.toFloat()
-            val referenceSpan = (maxTime - referenceStart).coerceAtLeast(1f)
-            val referencePoints = ReferenceProfile.mediumRoast.map { point ->
-                mapPoint(
-                    timeSeconds = referenceStart + point.progress * referenceSpan,
-                    tempF = temperatureUnit.fromFahrenheit(point.temperatureF.toDouble()).toFloat()
-                )
+            // Reference/target plan curve.
+            val referencePoints = if (plan != null) {
+                val samples = 24
+                (0..samples).map { i ->
+                    val t = plan.anchorTimeSec + ((plan.targetTimeSec - plan.anchorTimeSec) * i / samples)
+                    mapPoint(
+                        timeSeconds = t.toFloat(),
+                        tempF = temperatureUnit.fromFahrenheit(plan.tempAt(t)).toFloat()
+                    )
+                }
+            } else {
+                val referenceStart = sortedReadings.first().timestampSeconds.toFloat()
+                val referenceSpan = (maxTime - referenceStart).coerceAtLeast(1f)
+                ReferenceProfile.mediumRoast.map { point ->
+                    mapPoint(
+                        timeSeconds = referenceStart + point.progress * referenceSpan,
+                        tempF = temperatureUnit.fromFahrenheit(point.temperatureF.toDouble()).toFloat()
+                    )
+                }
             }
             drawPath(
                 path = smoothPath(referencePoints),
@@ -538,11 +577,15 @@ private fun TemperatureCurveChart(
 }
 
 @Composable
-private fun ChartLegend(hasFirstCrack: Boolean) {
+private fun ChartLegend(hasFirstCrack: Boolean, hasTargetPlan: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             LegendItem("This roast", MaterialTheme.colorScheme.primary)
-            LegendItem("Reference", ReferenceCurve, dashed = true)
+            LegendItem(
+                if (hasTargetPlan) "Target plan" else "Reference",
+                ReferenceCurve,
+                dashed = true
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             LegendItem("Turning point", MaterialTheme.colorScheme.onSurfaceVariant, ring = true)

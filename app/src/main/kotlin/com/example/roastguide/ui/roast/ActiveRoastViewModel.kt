@@ -6,6 +6,7 @@ import com.example.roastguide.data.RoastRepository
 import com.example.roastguide.data.TemperatureUnit
 import com.example.roastguide.data.local.RoastSessionEntity
 import com.example.roastguide.data.local.TemperatureReadingEntity
+import com.example.roastguide.domain.roast.RoastPlan
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,13 @@ import kotlinx.coroutines.launch
 data class TempEntry(
     val timestampSeconds: Int,
     val temperatureF: Double
+)
+
+data class RoastFeedbackUi(
+    val tempDeltaF: Double,
+    val actualRorFPerMin: Double?,
+    val planRorFPerMin: Double,
+    val withinTolerance: Boolean
 )
 
 /** The active roast moves through three stages: setup, roasting, then cooling/finish. */
@@ -42,7 +50,8 @@ data class ActiveRoastUiState(
     val isSaving: Boolean = false,
     val savedSessionId: Long? = null,
     val errorMessage: String? = null,
-    val temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT,
+    val roastFeedback: RoastFeedbackUi? = null
 )
 
 class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel() {
@@ -78,13 +87,15 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
         }
         timerJob?.cancel()
         _uiState.update {
+            val updatedRecordings = it.recordings + TempEntry(
+                timestampSeconds = it.elapsedSeconds,
+                temperatureF = temp
+            )
             it.copy(
                 isRunning = false,
                 stage = RoastStage.FINISHING,
-                recordings = it.recordings + TempEntry(
-                    timestampSeconds = it.elapsedSeconds,
-                    temperatureF = temp
-                )
+                recordings = updatedRecordings,
+                roastFeedback = computeFeedback(it, updatedRecordings)
             )
         }
     }
@@ -145,6 +156,42 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
         }
     }
 
+    private fun computeFeedback(
+        state: ActiveRoastUiState,
+        recordings: List<TempEntry>
+    ): RoastFeedbackUi? {
+        if (recordings.isEmpty()) return null
+        val turningPoint = recordings.first()
+        val targetDropTempF = state.targetTempInput.toDoubleOrNull()?.let {
+            state.temperatureUnit.toFahrenheit(it)
+        }
+        val targetDurationSeconds = parseTargetDurationSeconds(state.targetTimeInput)?.takeIf { it > 0 }
+        val plan = RoastPlan.build(
+            anchorTimeSec = turningPoint.timestampSeconds,
+            anchorTempF = turningPoint.temperatureF,
+            targetTimeSec = targetDurationSeconds,
+            targetTempF = targetDropTempF
+        ) ?: return null
+
+        val latest = recordings.last()
+        val prev = recordings.getOrNull(recordings.lastIndex - 1)
+        val actualRor = prev?.let {
+            RoastPlan.actualRorFPerMin(it.timestampSeconds, it.temperatureF, latest.timestampSeconds, latest.temperatureF)
+        }
+        val fb = RoastPlan.feedback(
+            plan = plan,
+            currentTimeSec = latest.timestampSeconds,
+            currentTempF = latest.temperatureF,
+            actualRorFPerMin = actualRor
+        )
+        return RoastFeedbackUi(
+            tempDeltaF = fb.tempDeltaF,
+            actualRorFPerMin = fb.actualRorFPerMin,
+            planRorFPerMin = fb.planRorFPerMin,
+            withinTolerance = fb.withinTolerance
+        )
+    }
+
     fun updateTurningPointTemp(temp: String) {
         _uiState.update { it.copy(turningPointTempInput = temp) }
     }
@@ -174,12 +221,14 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
             state.temperatureUnit.toFahrenheit(it)
         } ?: return
         _uiState.update {
+            val updatedRecordings = it.recordings + TempEntry(
+                timestampSeconds = it.elapsedSeconds,
+                temperatureF = temp
+            )
             it.copy(
-                recordings = it.recordings + TempEntry(
-                    timestampSeconds = it.elapsedSeconds,
-                    temperatureF = temp
-                ),
-                turningPointTempInput = ""
+                recordings = updatedRecordings,
+                turningPointTempInput = "",
+                roastFeedback = computeFeedback(it, updatedRecordings)
             )
         }
     }
@@ -215,9 +264,11 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
             temperatureF = temp
         )
         _uiState.update {
+            val updatedRecordings = it.recordings + entry
             it.copy(
-                recordings = it.recordings + entry,
-                currentTempInput = ""
+                recordings = updatedRecordings,
+                currentTempInput = "",
+                roastFeedback = computeFeedback(it, updatedRecordings)
             )
         }
     }
