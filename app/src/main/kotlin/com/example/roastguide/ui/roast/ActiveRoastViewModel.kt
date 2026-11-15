@@ -7,6 +7,7 @@ import com.example.roastguide.data.TemperatureUnit
 import com.example.roastguide.data.local.RoastSessionEntity
 import com.example.roastguide.data.local.TemperatureReadingEntity
 import com.example.roastguide.domain.roast.RoastPlan
+import com.example.roastguide.domain.roast.parseTargetDurationSeconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -146,23 +147,6 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
 
     fun updateTargetTime(time: String) {
         _uiState.update { it.copy(targetTimeInput = time) }
-    }
-
-    private fun parseTargetDurationSeconds(input: String): Int? {
-        val trimmed = input.trim()
-        if (trimmed.isEmpty()) return null
-        return if (trimmed.contains(":")) {
-            val parts = trimmed.split(":")
-            if (parts.size != 2) return null
-            val minutes = parts[0].toIntOrNull() ?: return null
-            val seconds = parts[1].toIntOrNull() ?: return null
-            if (minutes < 0 || seconds !in 0..59) return null
-            minutes * 60 + seconds
-        } else {
-            val minutes = trimmed.toIntOrNull() ?: return null
-            if (minutes < 0) return null
-            minutes * 60
-        }
     }
 
     private fun computeFeedback(
