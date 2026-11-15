@@ -267,6 +267,7 @@ class ActiveRoastViewModelTest {
         noTargetVm.updateTurningPointTemp("200")
         noTargetVm.markTurningPoint()
         assertNull(noTargetVm.uiState.value.roastFeedback)
+        noTargetVm.pauseTimer()
     }
 
     @Test
@@ -300,6 +301,7 @@ class ActiveRoastViewModelTest {
         assertEquals(initial.tempDeltaF, loose!!.tempDeltaF, 1e-6)
         // Wider tolerance should not make an on-plan reading off-plan
         assertTrue(!tight.withinTolerance || loose.withinTolerance)
+        viewModel.pauseTimer()
     }
 }
 
