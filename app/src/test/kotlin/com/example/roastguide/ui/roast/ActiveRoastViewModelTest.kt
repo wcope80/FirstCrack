@@ -1,6 +1,7 @@
 package com.example.roastguide.ui.roast
 
 import com.example.roastguide.data.RoastRepository
+import com.example.roastguide.data.TemperatureUnit
 import com.example.roastguide.data.local.RoastDao
 import com.example.roastguide.data.local.RoastSessionEntity
 import com.example.roastguide.data.local.RoastWithReadings
@@ -164,6 +165,141 @@ class ActiveRoastViewModelTest {
         assertEquals(0, state.elapsedSeconds)
         assertTrue(state.recordings.isEmpty())
         assertFalse(state.isRunning)
+    }
+
+    @Test
+    fun `save persists parsed targets in fahrenheit and seconds`() = runTest(dispatcher) {
+        val dao = FakeRoastDao()
+        val viewModel = ActiveRoastViewModel(RoastRepository(dao))
+
+        viewModel.updateBeanName("Target Bean")
+        viewModel.updateTargetTime("10:00")
+        viewModel.updateTargetTemp("430")
+        viewModel.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.updateTurningPointTemp("200")
+        viewModel.markTurningPoint()
+        viewModel.finishRoast("430")
+        viewModel.saveRoast()
+        advanceUntilIdle()
+
+        val session = dao.sessions.single()
+        assertEquals(600, session.targetDurationSeconds)
+        assertEquals(430.0, session.targetDropTempF ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `save converts celsius targets and stores invalid targets as null`() = runTest(dispatcher) {
+        val dao = FakeRoastDao()
+        val viewModel = ActiveRoastViewModel(RoastRepository(dao))
+
+        viewModel.setTemperatureUnit(TemperatureUnit.CELSIUS)
+        viewModel.updateBeanName("Celsius Bean")
+        viewModel.updateTargetTime("8:30")
+        viewModel.updateTargetTemp("220") // 428F
+        viewModel.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.updateTurningPointTemp("100")
+        viewModel.markTurningPoint()
+        viewModel.finishRoast("220")
+        viewModel.saveRoast()
+        advanceUntilIdle()
+
+        val cSession = dao.sessions.single()
+        assertEquals(510, cSession.targetDurationSeconds)
+        assertEquals(428.0, cSession.targetDropTempF ?: 0.0, 0.01)
+
+        val dao2 = FakeRoastDao()
+        val vm2 = ActiveRoastViewModel(RoastRepository(dao2))
+        vm2.updateBeanName("No Targets")
+        vm2.updateTargetTime("bad")
+        vm2.updateTargetTemp("")
+        vm2.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        vm2.updateTurningPointTemp("200")
+        vm2.markTurningPoint()
+        vm2.finishRoast("430")
+        vm2.saveRoast()
+        advanceUntilIdle()
+
+        val session2 = dao2.sessions.single()
+        assertNull(session2.targetDurationSeconds)
+        assertNull(session2.targetDropTempF)
+    }
+
+    @Test
+    fun `plan feedback updates on recordings and is absent without targets`() = runTest(dispatcher) {
+        val viewModel = ActiveRoastViewModel(RoastRepository(FakeRoastDao()))
+
+        viewModel.updateTargetTime("10:00")
+        viewModel.updateTargetTemp("430")
+        viewModel.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.updateTurningPointTemp("200")
+        viewModel.markTurningPoint()
+
+        val tpFeedback = viewModel.uiState.value.roastFeedback
+        assertNotNull(tpFeedback)
+        assertNull(tpFeedback!!.actualRorFPerMin)
+        assertTrue(tpFeedback.withinTolerance)
+        assertEquals(0.0, tpFeedback.tempDeltaF, 0.5)
+
+        advanceTimeBy(60_000)
+        runCurrent()
+        viewModel.updateTempInput("280")
+        viewModel.recordTemperature()
+        val recFeedback = viewModel.uiState.value.roastFeedback
+        assertNotNull(recFeedback)
+        assertNotNull(recFeedback!!.actualRorFPerMin)
+        assertTrue(recFeedback.actualRorFPerMin!! > 0.0)
+
+        viewModel.finishRoast("430")
+        assertNotNull(viewModel.uiState.value.roastFeedback)
+
+        val noTargetVm = ActiveRoastViewModel(RoastRepository(FakeRoastDao()))
+        noTargetVm.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        noTargetVm.updateTurningPointTemp("200")
+        noTargetVm.markTurningPoint()
+        assertNull(noTargetVm.uiState.value.roastFeedback)
+    }
+
+    @Test
+    fun `changing plan tolerance recomputes feedback`() = runTest(dispatcher) {
+        val viewModel = ActiveRoastViewModel(RoastRepository(FakeRoastDao()))
+
+        viewModel.updateTargetTime("10:00")
+        viewModel.updateTargetTemp("430")
+        viewModel.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.updateTurningPointTemp("200")
+        viewModel.markTurningPoint()
+        advanceTimeBy(60_000)
+        runCurrent()
+        viewModel.updateTempInput("320")
+        viewModel.recordTemperature()
+
+        val initial = viewModel.uiState.value.roastFeedback
+        assertNotNull(initial)
+
+        viewModel.setPlanTolerancePercent(2f)
+        val tight = viewModel.uiState.value.roastFeedback
+        assertNotNull(tight)
+        assertEquals(initial!!.tempDeltaF, tight!!.tempDeltaF, 1e-6)
+        assertEquals(initial.actualRorFPerMin!!, tight.actualRorFPerMin!!, 1e-6)
+
+        viewModel.setPlanTolerancePercent(15f)
+        val loose = viewModel.uiState.value.roastFeedback
+        assertNotNull(loose)
+        assertEquals(initial.tempDeltaF, loose!!.tempDeltaF, 1e-6)
+        // Wider tolerance should not make an on-plan reading off-plan
+        assertTrue(!tight.withinTolerance || loose.withinTolerance)
     }
 }
 
