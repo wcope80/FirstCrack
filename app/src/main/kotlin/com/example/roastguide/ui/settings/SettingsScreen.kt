@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.roastguide.data.AppPreferences
 import com.example.roastguide.data.TemperatureUnit
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,6 +43,7 @@ fun SettingsScreen(
 ) {
     val countdownBeepsEnabled by appPreferences.countdownBeepsEnabled.collectAsStateWithLifecycle()
     val temperatureUnit by appPreferences.temperatureUnit.collectAsStateWithLifecycle()
+    val planTolerancePercent by appPreferences.planTolerancePercent.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = modifier,
@@ -128,6 +131,47 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Plan tolerance",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${planTolerancePercent.roundToInt()}%",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Text(
+                        text = "How close to the target plan counts as “On plan” during roasting (based on the planned temperature rise).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Slider(
+                        value = planTolerancePercent,
+                        onValueChange = { appPreferences.setPlanTolerancePercent(it) },
+                        valueRange = AppPreferences.MIN_PLAN_TOLERANCE_PERCENT..AppPreferences.MAX_PLAN_TOLERANCE_PERCENT
+                    )
                 }
             }
         }

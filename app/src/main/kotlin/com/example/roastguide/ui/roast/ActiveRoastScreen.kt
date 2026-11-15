@@ -59,6 +59,7 @@ fun ActiveRoastScreen(
     repository: RoastRepository,
     countdownBeepsEnabled: Boolean,
     temperatureUnit: TemperatureUnit,
+    planTolerancePercent: Float,
     onRoastSaved: (Long) -> Unit,
     onViewHistory: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -81,6 +82,10 @@ fun ActiveRoastScreen(
 
     LaunchedEffect(temperatureUnit) {
         viewModel.setTemperatureUnit(temperatureUnit)
+    }
+
+    LaunchedEffect(planTolerancePercent) {
+        viewModel.setPlanTolerancePercent(planTolerancePercent)
     }
 
     // Keep the screen awake only while the roast clock is actually running.

@@ -60,6 +60,15 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
     val uiState: StateFlow<ActiveRoastUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
+    private var planToleranceFraction: Double = 0.075
+
+    fun setPlanTolerancePercent(percent: Float) {
+        planToleranceFraction = (percent / 100f).toDouble()
+        val state = _uiState.value
+        if (state.recordings.isNotEmpty()) {
+            _uiState.update { it.copy(roastFeedback = computeFeedback(it, it.recordings)) }
+        }
+    }
 
     fun startTimer() {
         if (_uiState.value.isRunning) return
@@ -182,7 +191,8 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
             plan = plan,
             currentTimeSec = latest.timestampSeconds,
             currentTempF = latest.temperatureF,
-            actualRorFPerMin = actualRor
+            actualRorFPerMin = actualRor,
+            toleranceFraction = planToleranceFraction
         )
         return RoastFeedbackUi(
             tempDeltaF = fb.tempDeltaF,

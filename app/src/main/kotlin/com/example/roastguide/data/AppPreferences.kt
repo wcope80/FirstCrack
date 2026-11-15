@@ -45,6 +45,11 @@ class AppPreferences(context: Context) {
     )
     val temperatureUnit: StateFlow<TemperatureUnit> = _temperatureUnit.asStateFlow()
 
+    private val _planTolerancePercent = MutableStateFlow(
+        prefs.getFloat(KEY_PLAN_TOLERANCE_PERCENT, DEFAULT_PLAN_TOLERANCE_PERCENT)
+    )
+    val planTolerancePercent: StateFlow<Float> = _planTolerancePercent.asStateFlow()
+
     fun setCountdownBeepsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_COUNTDOWN_BEEPS, enabled).apply()
         _countdownBeepsEnabled.value = enabled
@@ -55,9 +60,19 @@ class AppPreferences(context: Context) {
         _temperatureUnit.value = unit
     }
 
+    fun setPlanTolerancePercent(percent: Float) {
+        val clamped = percent.coerceIn(MIN_PLAN_TOLERANCE_PERCENT, MAX_PLAN_TOLERANCE_PERCENT)
+        prefs.edit().putFloat(KEY_PLAN_TOLERANCE_PERCENT, clamped).apply()
+        _planTolerancePercent.value = clamped
+    }
+
     companion object {
         private const val PREFS_NAME = "app_settings"
         private const val KEY_COUNTDOWN_BEEPS = "countdown_beeps_enabled"
         private const val KEY_TEMPERATURE_UNIT = "temperature_unit"
+        private const val KEY_PLAN_TOLERANCE_PERCENT = "plan_tolerance_percent"
+        const val DEFAULT_PLAN_TOLERANCE_PERCENT = 7.5f
+        const val MIN_PLAN_TOLERANCE_PERCENT = 2f
+        const val MAX_PLAN_TOLERANCE_PERCENT = 15f
     }
 }

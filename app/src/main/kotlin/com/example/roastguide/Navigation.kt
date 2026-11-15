@@ -23,6 +23,7 @@ fun MainNavigation(
     val backStack = rememberNavBackStack(ActiveRoast)
     val countdownBeepsEnabled by appPreferences.countdownBeepsEnabled.collectAsStateWithLifecycle()
     val temperatureUnit by appPreferences.temperatureUnit.collectAsStateWithLifecycle()
+    val planTolerancePercent by appPreferences.planTolerancePercent.collectAsStateWithLifecycle()
 
     NavDisplay(
         backStack = backStack,
@@ -33,6 +34,7 @@ fun MainNavigation(
                     repository = repository,
                     countdownBeepsEnabled = countdownBeepsEnabled,
                     temperatureUnit = temperatureUnit,
+                    planTolerancePercent = planTolerancePercent,
                     onRoastSaved = { sessionId ->
                         backStack.add(RoastDetail(sessionId))
                     },
