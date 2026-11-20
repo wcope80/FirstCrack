@@ -6,6 +6,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.example.roastguide.data.local.RoastWithReadings
+import com.example.roastguide.data.local.firstCrackSeconds
+import com.example.roastguide.data.local.firstCrackTempF
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -26,13 +28,16 @@ data class ExportedRoast(
     val preBatchWeightG: Double? = null,
     val postBatchWeightG: Double? = null,
     val targetDropTempF: Double? = null,
-    val targetDurationSeconds: Int? = null
+    val targetDurationSeconds: Int? = null,
+    val firstCrackSeconds: Int? = null,
+    val firstCrackTempF: Double? = null
 )
 
 @Serializable
 data class ExportedReading(
     val timestampSeconds: Int,
-    val temperatureF: Double
+    val temperatureF: Double,
+    val isFirstCrack: Boolean = false
 )
 
 class ExportService(private val context: Context) {
@@ -52,13 +57,16 @@ class ExportService(private val context: Context) {
                 readings = roast.readings.map { reading ->
                     ExportedReading(
                         timestampSeconds = reading.timestampSeconds,
-                        temperatureF = reading.temperatureF
+                        temperatureF = reading.temperatureF,
+                        isFirstCrack = reading.isFirstCrack
                     )
                 },
                 preBatchWeightG = roast.session.preBatchWeightG,
                 postBatchWeightG = roast.session.postBatchWeightG,
                 targetDropTempF = roast.session.targetDropTempF,
-                targetDurationSeconds = roast.session.targetDurationSeconds
+                targetDurationSeconds = roast.session.targetDurationSeconds,
+                firstCrackSeconds = roast.firstCrackSeconds(),
+                firstCrackTempF = roast.firstCrackTempF()
             )
 
             val jsonString = json.encodeToString(exported)

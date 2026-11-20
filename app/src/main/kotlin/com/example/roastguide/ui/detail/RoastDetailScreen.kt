@@ -31,6 +31,8 @@ import com.example.roastguide.data.RoastRepository
 import com.example.roastguide.data.TemperatureUnit
 import com.example.roastguide.data.local.RoastWithReadings
 import com.example.roastguide.data.local.TemperatureReadingEntity
+import com.example.roastguide.data.local.firstCrackSeconds
+import com.example.roastguide.data.local.firstCrackTempF
 import com.example.roastguide.domain.roast.RoastPlan
 import com.example.roastguide.ui.theme.ReferenceCurve
 import kotlinx.coroutines.launch
@@ -152,6 +154,8 @@ private fun RoastDetailContent(
     val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy  h:mm a", Locale.US) }
     val minutes = roast.session.durationSeconds / 60
     val seconds = roast.session.durationSeconds % 60
+    val firstCrackSeconds = roast.firstCrackSeconds()
+    val firstCrackTempF = roast.firstCrackTempF()
 
     LazyColumn(
         modifier = modifier
@@ -221,13 +225,12 @@ private fun RoastDetailContent(
                                 temperatureUnit.format(turningPoint.temperatureF)
                         )
                     }
-                    roast.session.firstCrackSeconds?.let { firstCrack ->
-                        val firstCrackTemp = roast.session.firstCrackTempF
+                    firstCrackSeconds?.let { firstCrack ->
                         DetailRow(
                             "First Crack",
-                            if (firstCrackTemp != null) {
+                            if (firstCrackTempF != null) {
                                 "${formatDuration(firstCrack)}  •  " +
-                                    temperatureUnit.format(firstCrackTemp)
+                                    temperatureUnit.format(firstCrackTempF)
                             } else {
                                 formatDuration(firstCrack)
                             }
@@ -274,7 +277,7 @@ private fun RoastDetailContent(
                 Column {
                     TemperatureCurveChart(
                         readings = roast.readings,
-                        firstCrackSeconds = roast.session.firstCrackSeconds,
+                        firstCrackSeconds = firstCrackSeconds,
                         chargeTempF = roast.session.chargeTempF,
                         targetDropTempF = roast.session.targetDropTempF,
                         targetDurationSeconds = roast.session.targetDurationSeconds,
@@ -287,7 +290,7 @@ private fun RoastDetailContent(
                     val hasTargetPlan = roast.session.targetDropTempF != null &&
                         roast.session.targetDurationSeconds != null
                     ChartLegend(
-                        hasFirstCrack = roast.session.firstCrackSeconds != null,
+                        hasFirstCrack = firstCrackSeconds != null,
                         hasTargetPlan = hasTargetPlan
                     )
                 }
@@ -680,12 +683,22 @@ private fun ReadingRow(reading: TemperatureReadingEntity, temperatureUnit: Tempe
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = String.format("%02d:%02d", minutes, seconds),
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column {
+            if (reading.isFirstCrack) {
+                Text(
+                    text = "First Crack",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                text = String.format("%02d:%02d", minutes, seconds),
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Text(
             text = temperatureUnit.format(reading.temperatureF),
             style = MaterialTheme.typography.bodyLarge,

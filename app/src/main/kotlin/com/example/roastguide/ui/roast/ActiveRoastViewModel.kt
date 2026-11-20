@@ -18,7 +18,8 @@ import kotlinx.coroutines.launch
 
 data class TempEntry(
     val timestampSeconds: Int,
-    val temperatureF: Double
+    val temperatureF: Double,
+    val isFirstCrack: Boolean = false
 )
 
 data class RoastFeedbackUi(
@@ -46,14 +47,16 @@ data class ActiveRoastUiState(
     val roastLevel: String = "Medium",
     val notes: String = "",
     val recordings: List<TempEntry> = emptyList(),
-    val firstCrackSeconds: Int? = null,
-    val firstCrackTempInput: String = "",
+    val markNextReadingAsFirstCrack: Boolean = false,
     val isSaving: Boolean = false,
     val savedSessionId: Long? = null,
     val errorMessage: String? = null,
     val temperatureUnit: TemperatureUnit = TemperatureUnit.FAHRENHEIT,
     val roastFeedback: RoastFeedbackUi? = null
-)
+) {
+    val hasFirstCrack: Boolean get() = recordings.any { it.isFirstCrack }
+    val firstCrackEntry: TempEntry? get() = recordings.firstOrNull { it.isFirstCrack }
+}
 
 class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel() {
 
@@ -97,14 +100,17 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
         }
         timerJob?.cancel()
         _uiState.update {
+            val markFc = it.markNextReadingAsFirstCrack && !it.hasFirstCrack
             val updatedRecordings = it.recordings + TempEntry(
                 timestampSeconds = it.elapsedSeconds,
-                temperatureF = temp
+                temperatureF = temp,
+                isFirstCrack = markFc
             )
             it.copy(
                 isRunning = false,
                 stage = RoastStage.FINISHING,
                 recordings = updatedRecordings,
+                markNextReadingAsFirstCrack = false,
                 roastFeedback = computeFeedback(it, updatedRecordings)
             )
         }
@@ -190,8 +196,10 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
         _uiState.update { it.copy(turningPointTempInput = temp) }
     }
 
-    fun updateFirstCrackTemp(temp: String) {
-        _uiState.update { it.copy(firstCrackTempInput = temp) }
+    fun updateMarkNextReadingAsFirstCrack(mark: Boolean) {
+        _uiState.update { state ->
+            if (state.hasFirstCrack) state else state.copy(markNextReadingAsFirstCrack = mark)
+        }
     }
 
     fun updateRoastLevel(level: String) {
@@ -217,7 +225,8 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
         _uiState.update {
             val updatedRecordings = it.recordings + TempEntry(
                 timestampSeconds = it.elapsedSeconds,
-                temperatureF = temp
+                temperatureF = temp,
+                isFirstCrack = false
             )
             it.copy(
                 recordings = updatedRecordings,
@@ -225,21 +234,6 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
                 roastFeedback = computeFeedback(it, updatedRecordings)
             )
         }
-    }
-
-    fun markFirstCrack() {
-        val state = _uiState.value
-        if (state.stage != RoastStage.ROASTING) return
-        if (state.recordings.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Mark the turning point first") }
-            return
-        }
-        if (state.firstCrackSeconds != null || state.elapsedSeconds <= 0) return
-        _uiState.update { it.copy(firstCrackSeconds = it.elapsedSeconds) }
-    }
-
-    fun clearFirstCrack() {
-        _uiState.update { it.copy(firstCrackSeconds = null) }
     }
 
     fun recordTemperature() {
@@ -253,15 +247,18 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
             state.temperatureUnit.toFahrenheit(it)
         } ?: return
 
-        val entry = TempEntry(
-            timestampSeconds = state.elapsedSeconds,
-            temperatureF = temp
-        )
         _uiState.update {
+            val markFc = it.markNextReadingAsFirstCrack && !it.hasFirstCrack
+            val entry = TempEntry(
+                timestampSeconds = it.elapsedSeconds,
+                temperatureF = temp,
+                isFirstCrack = markFc
+            )
             val updatedRecordings = it.recordings + entry
             it.copy(
                 recordings = updatedRecordings,
                 currentTempInput = "",
+                markNextReadingAsFirstCrack = false,
                 roastFeedback = computeFeedback(it, updatedRecordings)
             )
         }
@@ -296,17 +293,11 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
                     durationSeconds = state.elapsedSeconds,
                     roastLevel = state.roastLevel,
                     notes = state.notes,
-                    firstCrackSeconds = state.firstCrackSeconds,
+                    firstCrackSeconds = null,
                     chargeTempF = state.chargeTempInput.toDoubleOrNull()?.let {
                         state.temperatureUnit.toFahrenheit(it)
                     },
-                    firstCrackTempF = if (state.firstCrackSeconds != null) {
-                        state.firstCrackTempInput.toDoubleOrNull()?.let {
-                            state.temperatureUnit.toFahrenheit(it)
-                        }
-                    } else {
-                        null
-                    },
+                    firstCrackTempF = null,
                     preBatchWeightG = state.preBatchWeightInput.toDoubleOrNull(),
                     postBatchWeightG = state.postBatchWeightInput.toDoubleOrNull(),
                     targetDropTempF = targetDropTempF,
@@ -318,7 +309,8 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
                     TemperatureReadingEntity(
                         roastSessionId = sessionId,
                         timestampSeconds = entry.timestampSeconds,
-                        temperatureF = entry.temperatureF
+                        temperatureF = entry.temperatureF,
+                        isFirstCrack = entry.isFirstCrack
                     )
                 }
                 repository.addReadings(readings)

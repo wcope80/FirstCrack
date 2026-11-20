@@ -67,17 +67,19 @@ class ActiveRoastViewModelTest {
         val afterTurningPoint = viewModel.uiState.value
         assertEquals(1, afterTurningPoint.recordings.size)
         assertEquals(150.0, afterTurningPoint.recordings.first().temperatureF, 0.001)
+        assertFalse(afterTurningPoint.recordings.first().isFirstCrack)
         assertNull(afterTurningPoint.errorMessage)
-
-        viewModel.updateFirstCrackTemp("390")
-        viewModel.markFirstCrack()
-        assertNotNull(viewModel.uiState.value.firstCrackSeconds)
 
         advanceTimeBy(1_000)
         runCurrent()
         viewModel.updateTempInput("300")
+        viewModel.updateMarkNextReadingAsFirstCrack(true)
         viewModel.recordTemperature()
         assertEquals(2, viewModel.uiState.value.recordings.size)
+        assertTrue(viewModel.uiState.value.hasFirstCrack)
+        assertTrue(viewModel.uiState.value.recordings.last().isFirstCrack)
+        assertEquals(300.0, viewModel.uiState.value.firstCrackEntry?.temperatureF ?: 0.0, 0.001)
+        assertFalse(viewModel.uiState.value.markNextReadingAsFirstCrack)
 
         advanceTimeBy(1_000)
         runCurrent()
@@ -88,7 +90,7 @@ class ActiveRoastViewModelTest {
         assertEquals(420.0, viewModel.uiState.value.recordings.last().temperatureF, 0.001)
 
         viewModel.updatePostBatchWeight("850")
-        viewModel.updateNotes("First crack at 1s")
+        viewModel.updateNotes("First crack logged")
         viewModel.updateRoastLevel("Dark")
         viewModel.saveRoast()
         advanceUntilIdle()
@@ -100,13 +102,17 @@ class ActiveRoastViewModelTest {
         val session = dao.sessions.single()
         assertEquals("Test Bean", session.beanName)
         assertEquals(400.0, session.chargeTempF ?: 0.0, 0.001)
-        assertEquals(390.0, session.firstCrackTempF ?: 0.0, 0.001)
+        assertNull(session.firstCrackSeconds)
+        assertNull(session.firstCrackTempF)
         assertEquals(1000.0, session.preBatchWeightG ?: 0.0, 0.001)
         assertEquals(850.0, session.postBatchWeightG ?: 0.0, 0.001)
         assertEquals("Dark", session.roastLevel)
-        assertEquals("First crack at 1s", session.notes)
+        assertEquals("First crack logged", session.notes)
         assertEquals(3, dao.readings.size)
         assertTrue(dao.readings.all { it.roastSessionId == session.id })
+        assertEquals(1, dao.readings.count { it.isFirstCrack })
+        val fcReading = dao.readings.first { it.isFirstCrack }
+        assertEquals(300.0, fcReading.temperatureF, 0.001)
         assertEquals(420.0, dao.readings.last().temperatureF, 0.001)
         assertTrue(dao.readings.first().timestampSeconds < dao.readings.last().timestampSeconds)
     }

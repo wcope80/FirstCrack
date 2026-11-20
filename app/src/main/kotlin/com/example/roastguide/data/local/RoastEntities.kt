@@ -33,7 +33,8 @@ data class TemperatureReadingEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val roastSessionId: Long,
     val timestampSeconds: Int, // seconds since roast start
-    val temperatureF: Double
+    val temperatureF: Double,
+    val isFirstCrack: Boolean = false
 )
 
 data class RoastWithReadings(
@@ -44,3 +45,12 @@ data class RoastWithReadings(
     )
     val readings: List<TemperatureReadingEntity>
 )
+
+fun RoastWithReadings.firstCrackReading(): TemperatureReadingEntity? =
+    readings.firstOrNull { it.isFirstCrack }
+
+fun RoastWithReadings.firstCrackSeconds(): Int? =
+    firstCrackReading()?.timestampSeconds ?: session.firstCrackSeconds
+
+fun RoastWithReadings.firstCrackTempF(): Double? =
+    firstCrackReading()?.temperatureF ?: session.firstCrackTempF

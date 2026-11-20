@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [RoastSessionEntity::class, TemperatureReadingEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class RoastDatabase : RoomDatabase() {
@@ -46,6 +46,47 @@ abstract class RoastDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE temperature_readings ADD COLUMN isFirstCrack INTEGER NOT NULL DEFAULT 0"
+                )
+                // Mark the reading closest to the legacy session first-crack time.
+                db.execSQL(
+                    """
+                    UPDATE temperature_readings
+                    SET isFirstCrack = 1
+                    WHERE id IN (
+                        SELECT r.id
+                        FROM temperature_readings r
+                        INNER JOIN roast_sessions s ON r.roastSessionId = s.id
+                        WHERE s.firstCrackSeconds IS NOT NULL
+                          AND r.id = (
+                              SELECT r2.id
+                              FROM temperature_readings r2
+                              WHERE r2.roastSessionId = s.id
+                              ORDER BY ABS(r2.timestampSeconds - s.firstCrackSeconds), r2.id
+                              LIMIT 1
+                          )
+                    )
+                    """.trimIndent()
+                )
+                // If legacy FC exists but no reading could be marked (e.g. no readings), insert one.
+                db.execSQL(
+                    """
+                    INSERT INTO temperature_readings (roastSessionId, timestampSeconds, temperatureF, isFirstCrack)
+                    SELECT s.id, s.firstCrackSeconds, COALESCE(s.firstCrackTempF, 0.0), 1
+                    FROM roast_sessions s
+                    WHERE s.firstCrackSeconds IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM temperature_readings r
+                          WHERE r.roastSessionId = s.id AND r.isFirstCrack = 1
+                      )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): RoastDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -53,7 +94,13 @@ abstract class RoastDatabase : RoomDatabase() {
                     RoastDatabase::class.java,
                     "roast_guide_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .build()
                 INSTANCE = instance
                 instance

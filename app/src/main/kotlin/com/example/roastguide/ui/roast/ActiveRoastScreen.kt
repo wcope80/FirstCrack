@@ -3,7 +3,6 @@ package com.example.roastguide.ui.roast
 import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,7 +13,6 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
@@ -53,7 +51,7 @@ private val ROAST_LEVELS = listOf(
     "Italian"
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActiveRoastScreen(
     repository: RoastRepository,
@@ -74,10 +72,10 @@ fun ActiveRoastScreen(
             .distinctBy { it.lowercase() }
             .sortedBy { it.lowercase() }
     }
-    val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     var showFinishDialog by remember { mutableStateOf(false) }
     var finalTempInput by remember { mutableStateOf("") }
+    var markFinishAsFirstCrack by remember { mutableStateOf(false) }
     val unit = uiState.temperatureUnit
 
     LaunchedEffect(temperatureUnit) {
@@ -88,14 +86,12 @@ fun ActiveRoastScreen(
         viewModel.setPlanTolerancePercent(planTolerancePercent)
     }
 
-    // Keep the screen awake only while the roast clock is actually running.
     val view = LocalView.current
     DisposableEffect(uiState.isRunning) {
         view.keepScreenOn = uiState.isRunning
         onDispose { view.keepScreenOn = false }
     }
 
-    // Optional minute countdown beeps: 55-59 short, minute mark (00) long.
     val context = LocalContext.current
     val toneGenerator = remember {
         runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
@@ -114,7 +110,6 @@ fun ActiveRoastScreen(
         }
     }
 
-    // Navigate when saved
     LaunchedEffect(uiState.savedSessionId) {
         uiState.savedSessionId?.let { sessionId ->
             onRoastSaved(sessionId)
@@ -122,17 +117,11 @@ fun ActiveRoastScreen(
         }
     }
 
-    // Surface validation/save errors above the bottom action bar.
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let { message ->
             snackbarHostState.showSnackbar(message)
             viewModel.clearError()
         }
-    }
-
-    // Each stage starts at the top so the new controls are immediately visible.
-    LaunchedEffect(uiState.stage) {
-        listState.scrollToItem(0)
     }
 
     Scaffold(
@@ -152,10 +141,7 @@ fun ActiveRoastScreen(
                                 tint = Color.Unspecified,
                                 modifier = Modifier.size(28.dp)
                             )
-                            Text(
-                                "First Crack",
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text("First Crack", fontWeight = FontWeight.Bold)
                         }
                         StageStatusLine(
                             stage = uiState.stage,
@@ -185,272 +171,58 @@ fun ActiveRoastScreen(
                     isSaving = uiState.isSaving,
                     onSave = viewModel::saveRoast
                 )
-
                 RoastStage.SETUP, RoastStage.ROASTING -> Unit
             }
         }
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(vertical = 8.dp)
-        ) {
-            // Coffee bean above the timer, per the staged layout.
-            item {
-                BeanNameField(
-                    value = uiState.beanName,
-                    onValueChange = viewModel::updateBeanName,
-                    suggestions = beanSuggestions,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+        when (uiState.stage) {
+            RoastStage.SETUP -> SetupContent(
+                uiState = uiState,
+                unit = unit,
+                beanSuggestions = beanSuggestions,
+                onBeanNameChange = viewModel::updateBeanName,
+                onPreBatchWeightChange = viewModel::updatePreBatchWeight,
+                onChargeTempChange = viewModel::updateChargeTemp,
+                onTargetTempChange = viewModel::updateTargetTemp,
+                onTargetTimeChange = viewModel::updateTargetTime,
+                onStart = viewModel::startTimer,
+                modifier = Modifier.padding(innerPadding)
+            )
 
-            if (uiState.stage == RoastStage.SETUP) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        WeightInput(
-                            value = uiState.preBatchWeightInput,
-                            onValueChange = viewModel::updatePreBatchWeight,
-                            label = "Batch Weight",
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = uiState.chargeTempInput,
-                            onValueChange = viewModel::updateChargeTemp,
-                            label = { Text("Charge Temp") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            suffix = { Text(unit.symbol) }
-                        )
-                    }
-                }
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = uiState.targetTempInput,
-                            onValueChange = viewModel::updateTargetTemp,
-                            label = { Text("Target Temp") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            suffix = { Text(unit.symbol) }
-                        )
-                        OutlinedTextField(
-                            value = uiState.targetTimeInput,
-                            onValueChange = viewModel::updateTargetTime,
-                            label = { Text("Target Time") },
-                            placeholder = { Text("MM:SS") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
-                        )
-                    }
-                }
-                item {
-                    TimerDisplay(
-                        elapsedSeconds = uiState.elapsedSeconds,
-                        isRunning = uiState.isRunning
-                    )
-                }
-            } else {
-                stickyHeader {
-                    CompactTimerHeader(
-                        elapsedSeconds = uiState.elapsedSeconds,
-                        isRunning = uiState.isRunning
-                    )
-                }
-            }
+            RoastStage.ROASTING -> RoastingContent(
+                uiState = uiState,
+                unit = unit,
+                beanSuggestions = beanSuggestions,
+                onBeanNameChange = viewModel::updateBeanName,
+                onTurningPointTempChange = viewModel::updateTurningPointTemp,
+                onMarkTurningPoint = viewModel::markTurningPoint,
+                onTempInputChange = viewModel::updateTempInput,
+                onMarkNextAsFcChange = viewModel::updateMarkNextReadingAsFirstCrack,
+                onRecordTemp = viewModel::recordTemperature,
+                onFinish = {
+                    markFinishAsFirstCrack = uiState.markNextReadingAsFirstCrack && !uiState.hasFirstCrack
+                    showFinishDialog = true
+                },
+                onReset = viewModel::resetRoast,
+                modifier = Modifier.padding(innerPadding)
+            )
 
-            when (uiState.stage) {
-                RoastStage.SETUP -> {
-                    item {
-                        TimerControls(
-                            stage = uiState.stage,
-                            hasStarted = uiState.elapsedSeconds > 0,
-                            canFinish = false,
-                            onStart = viewModel::startTimer,
-                            onFinish = {},
-                            onReset = viewModel::resetRoast
-                        )
-                    }
-                }
-
-                RoastStage.ROASTING -> {
-                    item {
-                        TimerControls(
-                            stage = uiState.stage,
-                            hasStarted = uiState.elapsedSeconds > 0,
-                            canFinish = uiState.recordings.isNotEmpty(),
-                            onStart = viewModel::startTimer,
-                            onFinish = { showFinishDialog = true },
-                            onReset = viewModel::resetRoast
-                        )
-                    }
-
-                    if (uiState.recordings.isEmpty()) {
-                        item {
-                            TurningPointCard(
-                                turningPoint = null,
-                                tempInput = uiState.turningPointTempInput,
-                                onTempChange = viewModel::updateTurningPointTemp,
-                                canMark = uiState.elapsedSeconds > 0 &&
-                                    uiState.turningPointTempInput.toDoubleOrNull() != null,
-                                onMark = viewModel::markTurningPoint,
-                                unit = unit
-                            )
-                        }
-                    }
-
-                    item {
-                        FirstCrackControl(
-                            firstCrackSeconds = uiState.firstCrackSeconds,
-                            tempInput = uiState.firstCrackTempInput,
-                            onTempChange = viewModel::updateFirstCrackTemp,
-                            canMark = uiState.firstCrackSeconds == null &&
-                                uiState.elapsedSeconds > 0 &&
-                                uiState.recordings.isNotEmpty(),
-                            onMark = viewModel::markFirstCrack,
-                            onClear = viewModel::clearFirstCrack,
-                            unit = unit
-                        )
-                    }
-
-                    item { HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp)) }
-
-                    item {
-                        TemperatureInput(
-                            tempValue = uiState.currentTempInput,
-                            onTempChange = viewModel::updateTempInput,
-                            onRecord = viewModel::recordTemperature,
-                            enabled = uiState.recordings.isNotEmpty(),
-                            unit = unit
-                        )
-                    }
-
-                    uiState.roastFeedback?.let { feedback ->
-                        item {
-                            RoastFeedbackCard(feedback = feedback, unit = unit)
-                        }
-                    }
-
-                    val chargeTemp = uiState.chargeTempInput.toDoubleOrNull()
-                    val periodicReadings = uiState.recordings.drop(1)
-                    if (uiState.recordings.isNotEmpty() || chargeTemp != null) {
-                        item {
-                            Text(
-                                "Temperature Log",
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(top = 8.dp)
-                            )
-                        }
-
-                        items(periodicReadings.asReversed()) { entry ->
-                            TemperatureEntryCard(entry = entry, unit = unit)
-                        }
-
-                        uiState.recordings.firstOrNull()?.let { tp ->
-                            item {
-                                TemperatureEntryCard(entry = tp, unit = unit, label = "Turning Point")
-                            }
-                        }
-
-                        if (chargeTemp != null) {
-                            item {
-                                TemperatureEntryCard(
-                                    timeLabel = "Charge",
-                                    temperatureF = unit.toFahrenheit(chargeTemp),
-                                    unit = unit
-                                )
-                            }
-                        }
-                    }
-                }
-
-                RoastStage.FINISHING -> {
-                    item {
-                        FinishSummaryCard(
-                            beanName = uiState.beanName,
-                            durationSeconds = uiState.elapsedSeconds,
-                            chargeTempInput = uiState.chargeTempInput,
-                            preBatchWeightInput = uiState.preBatchWeightInput,
-                            postBatchWeightInput = uiState.postBatchWeightInput,
-                            turningPoint = uiState.recordings.firstOrNull(),
-                            firstCrackSeconds = uiState.firstCrackSeconds,
-                            firstCrackTempInput = uiState.firstCrackTempInput,
-                            readingCount = uiState.recordings.size,
-                            targetTempInput = uiState.targetTempInput,
-                            targetTimeInput = uiState.targetTimeInput,
-                            unit = unit
-                        )
-                    }
-
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            WeightInput(
-                                value = uiState.preBatchWeightInput,
-                                onValueChange = viewModel::updatePreBatchWeight,
-                                label = "Pre-Batch",
-                                modifier = Modifier.weight(1f)
-                            )
-                            WeightInput(
-                                value = uiState.postBatchWeightInput,
-                                onValueChange = viewModel::updatePostBatchWeight,
-                                label = "Post-Batch",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    item {
-                        OutlinedTextField(
-                            value = uiState.notes,
-                            onValueChange = viewModel::updateNotes,
-                            label = { Text("Notes") },
-                            placeholder = { Text("First crack at 7:30, etc.") },
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 2,
-                            maxLines = 4
-                        )
-                    }
-
-                    item {
-                        RoastLevelSelector(
-                            selected = uiState.roastLevel,
-                            onSelect = viewModel::updateRoastLevel
-                        )
-                    }
-
-                    item {
-                        TextButton(
-                            onClick = viewModel::backToRoasting,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Back to Roasting")
-                        }
-                    }
-                }
-            }
-
-            // Bottom spacer
-            item { Spacer(Modifier.height(16.dp)) }
+            RoastStage.FINISHING -> FinishingContent(
+                uiState = uiState,
+                unit = unit,
+                onBeanNameChange = viewModel::updateBeanName,
+                onPreBatchWeightChange = viewModel::updatePreBatchWeight,
+                onPostBatchWeightChange = viewModel::updatePostBatchWeight,
+                onNotesChange = viewModel::updateNotes,
+                onRoastLevelChange = viewModel::updateRoastLevel,
+                onBackToRoasting = viewModel::backToRoasting,
+                modifier = Modifier.padding(innerPadding)
+            )
         }
     }
 
     if (showFinishDialog) {
+        val canMarkFinishFc = !uiState.hasFirstCrack
         AlertDialog(
             onDismissRequest = { showFinishDialog = false },
             title = { Text("Finish Roast") },
@@ -465,43 +237,365 @@ fun ActiveRoastScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true
                     )
+                    if (canMarkFinishFc) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = markFinishAsFirstCrack,
+                                onCheckedChange = { markFinishAsFirstCrack = it }
+                            )
+                            Text("Mark this reading as first crack")
+                        }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
+                        if (canMarkFinishFc) {
+                            viewModel.updateMarkNextReadingAsFirstCrack(markFinishAsFirstCrack)
+                        }
+                        viewModel.finishRoast(finalTempInput)
                         if (finalTempInput.toDoubleOrNull() != null) {
-                            viewModel.finishRoast(finalTempInput)
                             finalTempInput = ""
+                            markFinishAsFirstCrack = false
                             showFinishDialog = false
-                        } else {
-                            viewModel.finishRoast(finalTempInput)
                         }
                     }
-                ) {
-                    Text("Finish")
-                }
+                ) { Text("Finish") }
             },
             dismissButton = {
-                TextButton(onClick = { showFinishDialog = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showFinishDialog = false }) { Text("Cancel") }
             }
         )
     }
 }
 
-/** Setup captures batch/charge, roasting captures turning point/first crack/temps, finishing captures notes/level. */
+@Composable
+private fun SetupContent(
+    uiState: ActiveRoastUiState,
+    unit: TemperatureUnit,
+    beanSuggestions: List<String>,
+    onBeanNameChange: (String) -> Unit,
+    onPreBatchWeightChange: (String) -> Unit,
+    onChargeTempChange: (String) -> Unit,
+    onTargetTempChange: (String) -> Unit,
+    onTargetTimeChange: (String) -> Unit,
+    onStart: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(Unit) { listState.scrollToItem(0) }
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 8.dp)
+    ) {
+        item {
+            BeanNameField(
+                value = uiState.beanName,
+                onValueChange = onBeanNameChange,
+                suggestions = beanSuggestions,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WeightInput(
+                    value = uiState.preBatchWeightInput,
+                    onValueChange = onPreBatchWeightChange,
+                    label = "Batch Weight",
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = uiState.chargeTempInput,
+                    onValueChange = onChargeTempChange,
+                    label = { Text("Charge Temp") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    suffix = { Text(unit.symbol) }
+                )
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = uiState.targetTempInput,
+                    onValueChange = onTargetTempChange,
+                    label = { Text("Target Temp") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    suffix = { Text(unit.symbol) }
+                )
+                OutlinedTextField(
+                    value = uiState.targetTimeInput,
+                    onValueChange = onTargetTimeChange,
+                    label = { Text("Target Time") },
+                    placeholder = { Text("MM:SS") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+            }
+        }
+        item {
+            TimerDisplay(
+                elapsedSeconds = uiState.elapsedSeconds,
+                isRunning = uiState.isRunning
+            )
+        }
+        item {
+            TimerControls(
+                stage = uiState.stage,
+                hasStarted = uiState.elapsedSeconds > 0,
+                canFinish = false,
+                onStart = onStart,
+                onFinish = {},
+                onReset = {}
+            )
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun RoastingContent(
+    uiState: ActiveRoastUiState,
+    unit: TemperatureUnit,
+    beanSuggestions: List<String>,
+    onBeanNameChange: (String) -> Unit,
+    onTurningPointTempChange: (String) -> Unit,
+    onMarkTurningPoint: () -> Unit,
+    onTempInputChange: (String) -> Unit,
+    onMarkNextAsFcChange: (Boolean) -> Unit,
+    onRecordTemp: () -> Unit,
+    onFinish: () -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val logListState = rememberLazyListState()
+    val hasTurningPoint = uiState.recordings.isNotEmpty()
+    val canRecord = hasTurningPoint && uiState.currentTempInput.toDoubleOrNull() != null
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        // Pinned capture area
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CompactTimerHeader(
+                elapsedSeconds = uiState.elapsedSeconds,
+                isRunning = uiState.isRunning
+            )
+            BeanNameField(
+                value = uiState.beanName,
+                onValueChange = onBeanNameChange,
+                suggestions = beanSuggestions,
+                modifier = Modifier.fillMaxWidth()
+            )
+            TimerControls(
+                stage = uiState.stage,
+                hasStarted = uiState.elapsedSeconds > 0,
+                canFinish = uiState.recordings.isNotEmpty(),
+                onStart = {},
+                onFinish = onFinish,
+                onReset = onReset
+            )
+
+            if (!hasTurningPoint) {
+                TurningPointCard(
+                    turningPoint = null,
+                    tempInput = uiState.turningPointTempInput,
+                    onTempChange = onTurningPointTempChange,
+                    canMark = uiState.elapsedSeconds > 0 &&
+                        uiState.turningPointTempInput.toDoubleOrNull() != null,
+                    onMark = onMarkTurningPoint,
+                    unit = unit
+                )
+            } else {
+                TemperatureInput(
+                    tempValue = uiState.currentTempInput,
+                    onTempChange = onTempInputChange,
+                    onRecord = onRecordTemp,
+                    enabled = true,
+                    unit = unit
+                )
+                if (!uiState.hasFirstCrack) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Checkbox(
+                            checked = uiState.markNextReadingAsFirstCrack,
+                            onCheckedChange = onMarkNextAsFcChange,
+                            enabled = canRecord
+                        )
+                        Text(
+                            text = "Mark this reading as first crack",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+                uiState.roastFeedback?.let { feedback ->
+                    RoastFeedbackCard(feedback = feedback, unit = unit)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // Scrolling log (newest-first)
+        LazyColumn(
+            state = logListState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 16.dp)
+        ) {
+            val chargeTemp = uiState.chargeTempInput.toDoubleOrNull()
+            if (uiState.recordings.isNotEmpty() || chargeTemp != null) {
+                item {
+                    Text(
+                        "Temperature Log",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+
+                val logReadings = uiState.recordings.asReversed()
+                items(logReadings, key = { "${it.timestampSeconds}-${it.isFirstCrack}-${it.temperatureF}" }) { entry ->
+                    TemperatureEntryCard(entry = entry, unit = unit)
+                }
+
+                if (chargeTemp != null) {
+                    item {
+                        TemperatureEntryCard(
+                            timeLabel = "Charge",
+                            temperatureF = unit.toFahrenheit(chargeTemp),
+                            unit = unit
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinishingContent(
+    uiState: ActiveRoastUiState,
+    unit: TemperatureUnit,
+    onBeanNameChange: (String) -> Unit,
+    onPreBatchWeightChange: (String) -> Unit,
+    onPostBatchWeightChange: (String) -> Unit,
+    onNotesChange: (String) -> Unit,
+    onRoastLevelChange: (String) -> Unit,
+    onBackToRoasting: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(Unit) { listState.scrollToItem(0) }
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 8.dp)
+    ) {
+        item {
+            BeanNameField(
+                value = uiState.beanName,
+                onValueChange = onBeanNameChange,
+                suggestions = emptyList(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item {
+            FinishSummaryCard(
+                beanName = uiState.beanName,
+                durationSeconds = uiState.elapsedSeconds,
+                chargeTempInput = uiState.chargeTempInput,
+                preBatchWeightInput = uiState.preBatchWeightInput,
+                postBatchWeightInput = uiState.postBatchWeightInput,
+                turningPoint = uiState.recordings.firstOrNull(),
+                firstCrack = uiState.firstCrackEntry,
+                readingCount = uiState.recordings.size,
+                targetTempInput = uiState.targetTempInput,
+                targetTimeInput = uiState.targetTimeInput,
+                unit = unit
+            )
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WeightInput(
+                    value = uiState.preBatchWeightInput,
+                    onValueChange = onPreBatchWeightChange,
+                    label = "Pre-Batch",
+                    modifier = Modifier.weight(1f)
+                )
+                WeightInput(
+                    value = uiState.postBatchWeightInput,
+                    onValueChange = onPostBatchWeightChange,
+                    label = "Post-Batch",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = uiState.notes,
+                onValueChange = onNotesChange,
+                label = { Text("Notes") },
+                placeholder = { Text("First crack at 7:30, etc.") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+                maxLines = 4
+            )
+        }
+        item {
+            RoastLevelSelector(
+                selected = uiState.roastLevel,
+                onSelect = onRoastLevelChange
+            )
+        }
+        item {
+            TextButton(
+                onClick = onBackToRoasting,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Back to Roasting")
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
 private fun stageLabel(stage: RoastStage): String = when (stage) {
     RoastStage.SETUP -> "Setup"
     RoastStage.ROASTING -> "Roasting"
     RoastStage.FINISHING -> "Cooling & Finish"
 }
 
-/**
- * The top bar always stays above the keyboard, so repeating the elapsed time here keeps it
- * visible while a temperature field is focused and the main timer card has scrolled away.
- */
 @Composable
 private fun StageStatusLine(
     stage: RoastStage,
@@ -519,7 +613,7 @@ private fun StageStatusLine(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 color = if (isRunning) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = "·",
@@ -546,11 +640,8 @@ private fun BeanNameField(
     var expanded by remember { mutableStateOf(false) }
     val filtered = remember(value, suggestions) {
         val trimmed = value.trim()
-        if (trimmed.isEmpty()) {
-            suggestions
-        } else {
-            suggestions.filter { it.contains(trimmed, ignoreCase = true) }
-        }
+        if (trimmed.isEmpty()) suggestions
+        else suggestions.filter { it.contains(trimmed, ignoreCase = true) }
     }
     val showMenu = expanded && filtered.isNotEmpty()
 
@@ -688,97 +779,8 @@ private fun TurningPointCard(
                     )
                 }
             }
-
             if (turningPoint == null) {
                 Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = tempInput,
-                        onValueChange = onTempChange,
-                        label = { Text("Temp (${unit.symbol})") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    Button(onClick = onMark, enabled = canMark) {
-                        Text("Mark")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FirstCrackControl(
-    firstCrackSeconds: Int?,
-    tempInput: String,
-    onTempChange: (String) -> Unit,
-    canMark: Boolean,
-    onMark: () -> Unit,
-    onClear: () -> Unit,
-    unit: TemperatureUnit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.LocalFireDepartment,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "First Crack",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (firstCrackSeconds == null) {
-                        Text(
-                            if (canMark) {
-                                "Tap when you hear the first pops"
-                            } else {
-                                "Mark the turning point first"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            "Marked at ${formatSeconds(firstCrackSeconds)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-                if (firstCrackSeconds != null) {
-                    TextButton(onClick = onClear) {
-                        Text("Clear")
-                    }
-                }
-            }
-
-            if (firstCrackSeconds == null) {
-                Spacer(Modifier.height(10.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -809,8 +811,7 @@ private fun FinishSummaryCard(
     preBatchWeightInput: String,
     postBatchWeightInput: String,
     turningPoint: TempEntry?,
-    firstCrackSeconds: Int?,
-    firstCrackTempInput: String,
+    firstCrack: TempEntry?,
     readingCount: Int,
     targetTempInput: String,
     targetTimeInput: String,
@@ -821,9 +822,7 @@ private fun FinishSummaryCard(
     val weightLossText = if (preWeight != null && postWeight != null && preWeight > 0.0) {
         val loss = preWeight - postWeight
         String.format(Locale.US, "%.1f g (%.1f%%)", loss, loss / preWeight * 100.0)
-    } else {
-        null
-    }
+    } else null
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -865,12 +864,8 @@ private fun FinishSummaryCard(
             SummaryRow("Bean", beanName.ifBlank { "—" })
             SummaryRow("Duration", formatSeconds(durationSeconds))
             SummaryRow("Charge Temp", formatTempInput(chargeTempInput, unit))
-            if (targetTimeInput.isNotBlank()) {
-                SummaryRow("Target Time", targetTimeInput)
-            }
-            if (targetTempInput.isNotBlank()) {
-                SummaryRow("Target Drop Temp", formatTempInput(targetTempInput, unit))
-            }
+            if (targetTimeInput.isNotBlank()) SummaryRow("Target Time", targetTimeInput)
+            if (targetTempInput.isNotBlank()) SummaryRow("Target Drop Temp", formatTempInput(targetTempInput, unit))
             SummaryRow("Pre-Batch", formatWeightInput(preBatchWeightInput))
             SummaryRow("Post-Batch", formatWeightInput(postBatchWeightInput))
             weightLossText?.let { SummaryRow("Weight Loss", it) }
@@ -882,17 +877,12 @@ private fun FinishSummaryCard(
             )
             SummaryRow(
                 "First Crack",
-                firstCrackSeconds?.let { seconds ->
-                    val temp = firstCrackTempInput.toDoubleOrNull()
-                    if (temp != null) {
-                        "${formatSeconds(seconds)}  •  ${String.format(Locale.US, "%.1f%s", temp, unit.symbol)}"
-                    } else {
-                        formatSeconds(seconds)
-                    }
+                firstCrack?.let {
+                    "${formatSeconds(it.timestampSeconds)}  •  ${formatTemp(it.temperatureF, unit)}"
                 } ?: "—"
             )
-            firstCrackSeconds?.let { crack ->
-                val devSeconds = (durationSeconds - crack).coerceAtLeast(0)
+            firstCrack?.let { crack ->
+                val devSeconds = (durationSeconds - crack.timestampSeconds).coerceAtLeast(0)
                 val pct = if (durationSeconds > 0) devSeconds * 100.0 / durationSeconds else 0.0
                 SummaryRow(
                     "Development Time",
@@ -981,7 +971,7 @@ private fun CompactTimerHeader(elapsedSeconds: Int, isRunning: Boolean) {
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
                 color = if (isRunning) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -1016,7 +1006,7 @@ private fun TimerDisplay(elapsedSeconds: Int, isRunning: Boolean) {
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
                 color = if (isRunning) MaterialTheme.colorScheme.primary
-                       else MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -1059,7 +1049,6 @@ private fun TimerControls(
                 Spacer(Modifier.width(6.dp))
                 Text("Finish")
             }
-
             if (hasStarted) {
                 FilledTonalIconButton(onClick = onReset) {
                     Icon(Icons.Default.RestartAlt, contentDescription = "Reset roast")
@@ -1078,10 +1067,7 @@ private fun RoastLevelSelector(selected: String, onSelect: (String) -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "Roast Level",
-                style = MaterialTheme.typography.labelMedium
-            )
+            Text("Roast Level", style = MaterialTheme.typography.labelMedium)
             Text(
                 selected,
                 style = MaterialTheme.typography.titleSmall,
@@ -1158,12 +1144,12 @@ private fun TemperatureInput(
 }
 
 @Composable
-private fun TemperatureEntryCard(entry: TempEntry, unit: TemperatureUnit, label: String? = null) {
+private fun TemperatureEntryCard(entry: TempEntry, unit: TemperatureUnit) {
     TemperatureEntryCard(
         timeLabel = formatSeconds(entry.timestampSeconds),
         temperatureF = entry.temperatureF,
         unit = unit,
-        label = label
+        label = if (entry.isFirstCrack) "First Crack" else null
     )
 }
 
