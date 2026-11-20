@@ -51,6 +51,20 @@ abstract class RoastDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE temperature_readings ADD COLUMN isFirstCrack INTEGER NOT NULL DEFAULT 0"
                 )
+
+                val sessionColumns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(roast_sessions)").use { cursor ->
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIndex >= 0) sessionColumns.add(cursor.getString(nameIndex))
+                    }
+                }
+                val hasLegacyFcSeconds = "firstCrackSeconds" in sessionColumns
+                if (!hasLegacyFcSeconds) return
+
+                val hasLegacyFcTemp = "firstCrackTempF" in sessionColumns
+                val legacyFcTempExpr = if (hasLegacyFcTemp) "COALESCE(s.firstCrackTempF, 0.0)" else "0.0"
+
                 // Mark the reading closest to the legacy session first-crack time.
                 db.execSQL(
                     """
@@ -75,7 +89,7 @@ abstract class RoastDatabase : RoomDatabase() {
                 db.execSQL(
                     """
                     INSERT INTO temperature_readings (roastSessionId, timestampSeconds, temperatureF, isFirstCrack)
-                    SELECT s.id, s.firstCrackSeconds, COALESCE(s.firstCrackTempF, 0.0), 1
+                    SELECT s.id, s.firstCrackSeconds, $legacyFcTempExpr, 1
                     FROM roast_sessions s
                     WHERE s.firstCrackSeconds IS NOT NULL
                       AND NOT EXISTS (
