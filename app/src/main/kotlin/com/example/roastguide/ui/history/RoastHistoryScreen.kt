@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,27 +17,64 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.roastguide.R
+import com.example.roastguide.data.ExportService
 import com.example.roastguide.data.RoastRepository
 import com.example.roastguide.data.local.RoastSessionEntity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoastHistoryScreen(
     repository: RoastRepository,
+    exportService: ExportService,
     onRoastClick: (Long) -> Unit,
     onNewRoast: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sessions by repository.getAllSessions().collectAsStateWithLifecycle(initialValue = emptyList())
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var isExporting by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text("Roast History", fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            if (isExporting) return@IconButton
+                            scope.launch {
+                                isExporting = true
+                                try {
+                                    val roasts = repository.getAllSessionsWithReadingsOnce()
+                                    val result = exportService.exportAllToJson(roasts)
+                                    result.onSuccess { path ->
+                                        snackbarHostState.showSnackbar("Exported ${roasts.size} roasts to $path")
+                                    }.onFailure { error ->
+                                        snackbarHostState.showSnackbar(
+                                            "Export failed: ${error.message ?: "unknown error"}"
+                                        )
+                                    }
+                                } finally {
+                                    isExporting = false
+                                }
+                            }
+                        },
+                        enabled = sessions.isNotEmpty() && !isExporting
+                    ) {
+                        if (isExporting) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Share, contentDescription = "Export all roasts")
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 )

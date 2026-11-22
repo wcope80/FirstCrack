@@ -49,6 +49,7 @@ fun MainNavigation(
             entry<RoastHistory> {
                 RoastHistoryScreen(
                     repository = repository,
+                    exportService = exportService,
                     onRoastClick = { sessionId ->
                         backStack.add(RoastDetail(sessionId))
                     },

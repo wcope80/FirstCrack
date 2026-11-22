@@ -16,6 +16,9 @@ class RoastRepository(private val dao: RoastDao) {
     suspend fun getSessionWithReadingsOnce(sessionId: Long): RoastWithReadings? =
         dao.getSessionWithReadingsOnce(sessionId)
 
+    suspend fun getAllSessionsWithReadingsOnce(): List<RoastWithReadings> =
+        dao.getAllSessionsWithReadingsOnce()
+
     fun getReadingsForSession(sessionId: Long): Flow<List<TemperatureReadingEntity>> =
         dao.getReadingsForSession(sessionId)
 

@@ -346,6 +346,14 @@ private class FakeRoastDao : RoastDao {
 
     override suspend fun getSessionWithReadingsOnce(sessionId: Long): RoastWithReadings? = null
 
+    override suspend fun getAllSessionsWithReadingsOnce(): List<RoastWithReadings> =
+        sessions.map { session ->
+            RoastWithReadings(
+                session = session,
+                readings = readings.filter { it.roastSessionId == session.id }
+            )
+        }
+
     override fun getReadingsForSession(sessionId: Long): Flow<List<TemperatureReadingEntity>> =
         flowOf(readings.filter { it.roastSessionId == sessionId })
 }

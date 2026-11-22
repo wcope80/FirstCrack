@@ -13,3 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Local deploy scripts
+deploy_adb.bat
+deploy_emulator.bat
+deploy_usb.bat
+deploy_wifi.bat
+start_emulator.bat

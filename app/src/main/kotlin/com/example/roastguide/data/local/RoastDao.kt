@@ -31,6 +31,10 @@ interface RoastDao {
     @Query("SELECT * FROM roast_sessions WHERE id = :sessionId")
     suspend fun getSessionWithReadingsOnce(sessionId: Long): RoastWithReadings?
 
+    @Transaction
+    @Query("SELECT * FROM roast_sessions ORDER BY roastDate DESC")
+    suspend fun getAllSessionsWithReadingsOnce(): List<RoastWithReadings>
+
     @Query("SELECT * FROM temperature_readings WHERE roastSessionId = :sessionId ORDER BY timestampSeconds ASC")
     fun getReadingsForSession(sessionId: Long): Flow<List<TemperatureReadingEntity>>
 }

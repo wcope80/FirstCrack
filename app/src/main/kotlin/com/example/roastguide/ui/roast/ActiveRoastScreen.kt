@@ -200,6 +200,7 @@ fun ActiveRoastScreen(
                 onMarkNextAsFcChange = viewModel::updateMarkNextReadingAsFirstCrack,
                 onRecordTemp = viewModel::recordTemperature,
                 onFinish = {
+                    viewModel.pauseTimer()
                     markFinishAsFirstCrack = uiState.markNextReadingAsFirstCrack && !uiState.hasFirstCrack
                     showFinishDialog = true
                 },
@@ -224,7 +225,10 @@ fun ActiveRoastScreen(
     if (showFinishDialog) {
         val canMarkFinishFc = !uiState.hasFirstCrack
         AlertDialog(
-            onDismissRequest = { showFinishDialog = false },
+            onDismissRequest = {
+                showFinishDialog = false
+                if (uiState.stage == RoastStage.ROASTING) viewModel.startTimer()
+            },
             title = { Text("Finish Roast") },
             text = {
                 Column {
@@ -244,7 +248,7 @@ fun ActiveRoastScreen(
                                 checked = markFinishAsFirstCrack,
                                 onCheckedChange = { markFinishAsFirstCrack = it }
                             )
-                            Text("Mark this reading as first crack")
+                            Text("First Crack")
                         }
                     }
                 }
@@ -265,7 +269,10 @@ fun ActiveRoastScreen(
                 ) { Text("Finish") }
             },
             dismissButton = {
-                TextButton(onClick = { showFinishDialog = false }) { Text("Cancel") }
+                TextButton(onClick = {
+                    showFinishDialog = false
+                    if (uiState.stage == RoastStage.ROASTING) viewModel.startTimer()
+                }) { Text("Cancel") }
             }
         )
     }
@@ -446,7 +453,7 @@ private fun RoastingContent(
                             enabled = canRecord
                         )
                         Text(
-                            text = "Mark this reading as first crack",
+                            text = "First Crack",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }

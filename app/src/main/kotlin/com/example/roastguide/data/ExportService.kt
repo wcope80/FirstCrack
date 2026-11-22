@@ -40,6 +40,13 @@ data class ExportedReading(
     val isFirstCrack: Boolean = false
 )
 
+@Serializable
+data class ExportedRoastCollection(
+    val exportedAt: String,
+    val roastCount: Int,
+    val roasts: List<ExportedRoast>
+)
+
 class ExportService(private val context: Context) {
 
     private val json = Json { prettyPrint = true }
@@ -48,41 +55,62 @@ class ExportService(private val context: Context) {
 
     fun exportToJson(roast: RoastWithReadings): Result<String> {
         return try {
-            val exported = ExportedRoast(
-                beanName = roast.session.beanName,
-                roastDate = displayDateFormat.format(Date(roast.session.roastDate)),
-                durationSeconds = roast.session.durationSeconds,
-                roastLevel = roast.session.roastLevel,
-                notes = roast.session.notes,
-                readings = roast.readings.map { reading ->
-                    ExportedReading(
-                        timestampSeconds = reading.timestampSeconds,
-                        temperatureF = reading.temperatureF,
-                        isFirstCrack = reading.isFirstCrack
-                    )
-                },
-                preBatchWeightG = roast.session.preBatchWeightG,
-                postBatchWeightG = roast.session.postBatchWeightG,
-                targetDropTempF = roast.session.targetDropTempF,
-                targetDurationSeconds = roast.session.targetDurationSeconds,
-                firstCrackSeconds = roast.firstCrackSeconds(),
-                firstCrackTempF = roast.firstCrackTempF()
-            )
-
+            val exported = toExportedRoast(roast)
             val jsonString = json.encodeToString(exported)
-            val fileName = "roast_${roast.session.beanName.replace(" ", "_")}_${dateFormat.format(Date(roast.session.roastDate))}.json"
-
-            val filePath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveWithMediaStore(fileName, jsonString)
-            } else {
-                saveToDownloads(fileName, jsonString)
-            }
-
-            Result.success(filePath)
+            val fileName = "roast_${sanitizeFileName(roast.session.beanName)}_${dateFormat.format(Date(roast.session.roastDate))}.json"
+            Result.success(saveJson(fileName, jsonString))
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
+
+    fun exportAllToJson(roasts: List<RoastWithReadings>): Result<String> {
+        return try {
+            if (roasts.isEmpty()) return Result.failure(Exception("No roasts to export"))
+            val collection = ExportedRoastCollection(
+                exportedAt = displayDateFormat.format(Date()),
+                roastCount = roasts.size,
+                roasts = roasts.map(::toExportedRoast)
+            )
+            val jsonString = json.encodeToString(collection)
+            val fileName = "all_roasts_${dateFormat.format(Date())}.json"
+            Result.success(saveJson(fileName, jsonString))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun toExportedRoast(roast: RoastWithReadings): ExportedRoast =
+        ExportedRoast(
+            beanName = roast.session.beanName,
+            roastDate = displayDateFormat.format(Date(roast.session.roastDate)),
+            durationSeconds = roast.session.durationSeconds,
+            roastLevel = roast.session.roastLevel,
+            notes = roast.session.notes,
+            readings = roast.readings.map { reading ->
+                ExportedReading(
+                    timestampSeconds = reading.timestampSeconds,
+                    temperatureF = reading.temperatureF,
+                    isFirstCrack = reading.isFirstCrack
+                )
+            },
+            preBatchWeightG = roast.session.preBatchWeightG,
+            postBatchWeightG = roast.session.postBatchWeightG,
+            targetDropTempF = roast.session.targetDropTempF,
+            targetDurationSeconds = roast.session.targetDurationSeconds,
+            firstCrackSeconds = roast.firstCrackSeconds(),
+            firstCrackTempF = roast.firstCrackTempF()
+        )
+
+    private fun saveJson(fileName: String, jsonString: String): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            saveWithMediaStore(fileName, jsonString)
+        } else {
+            saveToDownloads(fileName, jsonString)
+        }
+
+    private fun sanitizeFileName(name: String): String =
+        name.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').ifBlank { "bean" }
 
     private fun saveWithMediaStore(fileName: String, content: String): String {
         val contentValues = ContentValues().apply {
