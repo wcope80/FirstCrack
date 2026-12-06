@@ -28,8 +28,14 @@ class RoastRepository(private val dao: RoastDao) {
     suspend fun updateSession(session: RoastSessionEntity) =
         dao.updateSession(session)
 
+    suspend fun updateReadings(readings: List<TemperatureReadingEntity>) =
+        dao.updateReadings(readings)
+
     suspend fun deleteSession(session: RoastSessionEntity) =
         dao.deleteSession(session)
+
+    suspend fun deleteReadingsByIds(ids: List<Long>) =
+        dao.deleteReadingsByIds(ids)
 
     suspend fun addReading(reading: TemperatureReadingEntity) =
         dao.insertReading(reading)

@@ -17,8 +17,14 @@ interface RoastDao {
     @Update
     suspend fun updateSession(session: RoastSessionEntity)
 
+    @Update
+    suspend fun updateReadings(readings: List<TemperatureReadingEntity>)
+
     @Delete
     suspend fun deleteSession(session: RoastSessionEntity)
+
+    @Query("DELETE FROM temperature_readings WHERE id IN (:ids)")
+    suspend fun deleteReadingsByIds(ids: List<Long>)
 
     @Query("SELECT * FROM roast_sessions ORDER BY roastDate DESC")
     fun getAllSessions(): Flow<List<RoastSessionEntity>>

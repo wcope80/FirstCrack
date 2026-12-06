@@ -336,8 +336,19 @@ private class FakeRoastDao : RoastDao {
         if (index >= 0) sessions[index] = session
     }
 
+    override suspend fun updateReadings(readings: List<TemperatureReadingEntity>) {
+        readings.forEach { updated ->
+            val index = this.readings.indexOfFirst { it.id == updated.id }
+            if (index >= 0) this.readings[index] = updated
+        }
+    }
+
     override suspend fun deleteSession(session: RoastSessionEntity) {
         sessions.removeAll { it.id == session.id }
+    }
+
+    override suspend fun deleteReadingsByIds(ids: List<Long>) {
+        readings.removeAll { it.id in ids.toSet() }
     }
 
     override fun getAllSessions(): Flow<List<RoastSessionEntity>> = flowOf(sessions.toList())

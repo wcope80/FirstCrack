@@ -5,9 +5,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +27,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,11 +39,20 @@ import com.example.roastguide.data.local.TemperatureReadingEntity
 import com.example.roastguide.data.local.firstCrackSeconds
 import com.example.roastguide.data.local.firstCrackTempF
 import com.example.roastguide.domain.roast.RoastPlan
+import com.example.roastguide.domain.roast.parseTargetDurationSeconds
 import com.example.roastguide.ui.theme.ReferenceCurve
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
+
+private data class EditableReading(
+    val id: Long,
+    val timestampInput: String,
+    val tempInput: String,
+    val isFirstCrack: Boolean
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,40 +69,156 @@ fun RoastDetailScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var isEditing by remember { mutableStateOf(false) }
+    var editBeanName by remember { mutableStateOf("") }
+    var editRoastLevel by remember { mutableStateOf("Medium") }
+    var editNotes by remember { mutableStateOf("") }
+    var editPreBatchWeight by remember { mutableStateOf("") }
+    var editPostBatchWeight by remember { mutableStateOf("") }
+    var editChargeTemp by remember { mutableStateOf("") }
+    var editTargetTemp by remember { mutableStateOf("") }
+    var editTargetTime by remember { mutableStateOf("") }
+    var editDuration by remember { mutableStateOf("") }
+    var editReadings by remember { mutableStateOf<List<EditableReading>>(emptyList()) }
+    var deletedReadingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    fun populateEditFields(roast: RoastWithReadings) {
+        val session = roast.session
+        editBeanName = session.beanName
+        editRoastLevel = session.roastLevel.ifBlank { "Medium" }
+        editNotes = session.notes
+        editPreBatchWeight = session.preBatchWeightG?.let { formatWeightValue(it) } ?: ""
+        editPostBatchWeight = session.postBatchWeightG?.let { formatWeightValue(it) } ?: ""
+        editChargeTemp = session.chargeTempF?.let { formatTempInputValue(it, temperatureUnit) } ?: ""
+        editTargetTemp = session.targetDropTempF?.let { formatTempInputValue(it, temperatureUnit) } ?: ""
+        editTargetTime = session.targetDurationSeconds?.let { formatDuration(it) } ?: ""
+        editDuration = formatDuration(session.durationSeconds)
+        deletedReadingIds = emptySet()
+        editReadings = roast.readings.sortedBy { it.timestampSeconds }.map { reading ->
+            EditableReading(
+                id = reading.id,
+                timestampInput = formatDuration(reading.timestampSeconds),
+                tempInput = formatTempInputValue(reading.temperatureF, temperatureUnit),
+                isFirstCrack = reading.isFirstCrack
+            )
+        }
+    }
+
+    fun saveEdits(roast: RoastWithReadings) {
+        val beanName = editBeanName.trim()
+        if (beanName.isEmpty()) {
+            scope.launch { snackbarHostState.showSnackbar("Bean name is required") }
+            return
+        }
+        val targetDuration = editTargetTime.trim().takeIf { it.isNotEmpty() }?.let { parseTargetDurationSeconds(it) }
+        if (editTargetTime.trim().isNotEmpty() && targetDuration == null) {
+            scope.launch { snackbarHostState.showSnackbar("Target time must be MM:SS") }
+            return
+        }
+        val duration = parseTargetDurationSeconds(editDuration.trim())
+        if (duration == null || duration <= 0) {
+            scope.launch { snackbarHostState.showSnackbar("Duration must be MM:SS") }
+            return
+        }
+
+        val activeReadings = editReadings.filterNot { it.id in deletedReadingIds }
+        val updatedReadings = mutableListOf<TemperatureReadingEntity>()
+        for (draft in activeReadings) {
+            val ts = parseTargetDurationSeconds(draft.timestampInput.trim())
+            if (ts == null) {
+                scope.launch { snackbarHostState.showSnackbar("Reading time must be MM:SS") }
+                return
+            }
+            val temp = draft.tempInput.trim().toDoubleOrNull()
+            if (temp == null) {
+                scope.launch { snackbarHostState.showSnackbar("Reading temperature is invalid") }
+                return
+            }
+            val original = roast.readings.firstOrNull { it.id == draft.id } ?: continue
+            updatedReadings += original.copy(
+                timestampSeconds = ts,
+                temperatureF = temperatureUnit.toFahrenheit(temp),
+                isFirstCrack = draft.isFirstCrack
+            )
+        }
+        if (updatedReadings.count { it.isFirstCrack } > 1) {
+            scope.launch { snackbarHostState.showSnackbar("Only one reading can be marked First Crack") }
+            return
+        }
+
+        val updated = roast.session.copy(
+            beanName = beanName,
+            roastLevel = editRoastLevel,
+            notes = editNotes.trim(),
+            durationSeconds = duration,
+            preBatchWeightG = editPreBatchWeight.toDoubleOrNull(),
+            postBatchWeightG = editPostBatchWeight.toDoubleOrNull(),
+            chargeTempF = editChargeTemp.toDoubleOrNull()?.let { temperatureUnit.toFahrenheit(it) },
+            targetDropTempF = editTargetTemp.toDoubleOrNull()?.let { temperatureUnit.toFahrenheit(it) },
+            targetDurationSeconds = targetDuration
+        )
+        scope.launch {
+            repository.updateSession(updated)
+            if (updatedReadings.isNotEmpty()) repository.updateReadings(updatedReadings)
+            if (deletedReadingIds.isNotEmpty()) repository.deleteReadingsByIds(deletedReadingIds.toList())
+            isEditing = false
+            snackbarHostState.showSnackbar("Roast updated")
+        }
+    }
 
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("Roast Details", fontWeight = FontWeight.Bold) },
+                title = { Text(if (isEditing) "Edit Roast" else "Roast Details", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    IconButton(onClick = {
+                        if (isEditing) isEditing = false else onBack()
+                    }) {
+                        Icon(
+                            if (isEditing) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (isEditing) "Cancel edit" else "Back"
+                        )
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        roastWithReadings?.let { roast ->
-                            scope.launch {
-                                val result = exportService.exportToJson(roast)
-                                result.onSuccess { path ->
-                                    snackbarHostState.showSnackbar("Exported to $path")
-                                }.onFailure { error ->
-                                    snackbarHostState.showSnackbar("Export failed: ${error.message}")
+                    if (isEditing) {
+                        IconButton(onClick = { roastWithReadings?.let { saveEdits(it) } }) {
+                            Icon(Icons.Default.Save, contentDescription = "Save")
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            roastWithReadings?.let { roast ->
+                                populateEditFields(roast)
+                                isEditing = true
+                            }
+                        }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit")
+                        }
+                        IconButton(onClick = {
+                            roastWithReadings?.let { roast ->
+                                scope.launch {
+                                    val result = exportService.exportToJson(roast)
+                                    result.onSuccess { path ->
+                                        snackbarHostState.showSnackbar("Exported to $path")
+                                    }.onFailure { error ->
+                                        snackbarHostState.showSnackbar("Export failed: ${error.message}")
+                                    }
                                 }
                             }
+                        }) {
+                            Icon(Icons.Default.Share, contentDescription = "Export")
                         }
-                    }) {
-                        Icon(Icons.Default.Share, contentDescription = "Export")
-                    }
-                    IconButton(onClick = { showDeleteDialog = true }) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Delete",
-                            tint = MaterialTheme.colorScheme.error
-                        )
+                        IconButton(onClick = { showDeleteDialog = true }) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Delete",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -107,6 +237,33 @@ fun RoastDetailScreen(
             ) {
                 CircularProgressIndicator()
             }
+        } else if (isEditing) {
+            RoastEditContent(
+                beanName = editBeanName,
+                onBeanNameChange = { editBeanName = it },
+                roastLevel = editRoastLevel,
+                onRoastLevelChange = { editRoastLevel = it },
+                duration = editDuration,
+                onDurationChange = { editDuration = it },
+                preBatchWeight = editPreBatchWeight,
+                onPreBatchWeightChange = { editPreBatchWeight = it },
+                postBatchWeight = editPostBatchWeight,
+                onPostBatchWeightChange = { editPostBatchWeight = it },
+                chargeTemp = editChargeTemp,
+                onChargeTempChange = { editChargeTemp = it },
+                targetTemp = editTargetTemp,
+                onTargetTempChange = { editTargetTemp = it },
+                targetTime = editTargetTime,
+                onTargetTimeChange = { editTargetTime = it },
+                notes = editNotes,
+                onNotesChange = { editNotes = it },
+                readings = editReadings,
+                deletedReadingIds = deletedReadingIds,
+                onReadingsChange = { editReadings = it },
+                onDeletedReadingIdsChange = { deletedReadingIds = it },
+                temperatureUnit = temperatureUnit,
+                modifier = Modifier.padding(innerPadding)
+            )
         } else {
             RoastDetailContent(
                 roast = roast,
@@ -665,10 +822,237 @@ private fun smoothPath(points: List<Offset>): Path {
     return path
 }
 
+private val DETAIL_ROAST_LEVELS = listOf(
+    "Light", "Light-Medium", "Medium", "Medium-Dark", "Dark", "Vienna", "French", "Italian"
+)
+
 private fun formatDuration(totalSeconds: Int): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return String.format("%02d:%02d", minutes, seconds)
+}
+
+private fun formatWeightValue(value: Double): String =
+    if (value % 1.0 == 0.0) value.toInt().toString() else String.format(Locale.US, "%.1f", value)
+
+private fun formatTempInputValue(valueF: Double, unit: TemperatureUnit): String {
+    val value = unit.fromFahrenheit(valueF)
+    return if (value % 1.0 == 0.0) value.toInt().toString() else String.format(Locale.US, "%.1f", value)
+}
+
+@Composable
+private fun RoastEditContent(
+    beanName: String,
+    onBeanNameChange: (String) -> Unit,
+    roastLevel: String,
+    onRoastLevelChange: (String) -> Unit,
+    duration: String,
+    onDurationChange: (String) -> Unit,
+    preBatchWeight: String,
+    onPreBatchWeightChange: (String) -> Unit,
+    postBatchWeight: String,
+    onPostBatchWeightChange: (String) -> Unit,
+    chargeTemp: String,
+    onChargeTempChange: (String) -> Unit,
+    targetTemp: String,
+    onTargetTempChange: (String) -> Unit,
+    targetTime: String,
+    onTargetTimeChange: (String) -> Unit,
+    notes: String,
+    onNotesChange: (String) -> Unit,
+    readings: List<EditableReading>,
+    deletedReadingIds: Set<Long>,
+    onReadingsChange: (List<EditableReading>) -> Unit,
+    onDeletedReadingIdsChange: (Set<Long>) -> Unit,
+    temperatureUnit: TemperatureUnit,
+    modifier: Modifier = Modifier
+) {
+    val visibleReadings = readings.filterNot { it.id in deletedReadingIds }
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 8.dp)
+    ) {
+        item {
+            OutlinedTextField(
+                value = beanName,
+                onValueChange = onBeanNameChange,
+                label = { Text("Bean Name") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+        }
+        item {
+            Text("Roast Level", style = MaterialTheme.typography.labelLarge)
+            Text(
+                roastLevel,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            val selectedIndex = DETAIL_ROAST_LEVELS.indexOf(roastLevel).takeIf { it >= 0 } ?: 2
+            Slider(
+                value = selectedIndex.toFloat(),
+                onValueChange = { v ->
+                    onRoastLevelChange(DETAIL_ROAST_LEVELS[v.roundToInt().coerceIn(DETAIL_ROAST_LEVELS.indices)])
+                },
+                valueRange = 0f..DETAIL_ROAST_LEVELS.lastIndex.toFloat(),
+                steps = DETAIL_ROAST_LEVELS.size - 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = duration,
+                onValueChange = onDurationChange,
+                label = { Text("Total Duration") },
+                placeholder = { Text("MM:SS") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+        }
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = preBatchWeight,
+                    onValueChange = onPreBatchWeightChange,
+                    label = { Text("Pre-Batch Weight") },
+                    suffix = { Text("g") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = postBatchWeight,
+                    onValueChange = onPostBatchWeightChange,
+                    label = { Text("Post-Batch Weight") },
+                    suffix = { Text("g") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = chargeTemp,
+                onValueChange = onChargeTempChange,
+                label = { Text("Charge Temp") },
+                suffix = { Text(temperatureUnit.symbol) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+        }
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = targetTemp,
+                    onValueChange = onTargetTempChange,
+                    label = { Text("Target Drop Temp") },
+                    suffix = { Text(temperatureUnit.symbol) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = targetTime,
+                    onValueChange = onTargetTimeChange,
+                    label = { Text("Target Time") },
+                    placeholder = { Text("MM:SS") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = notes,
+                onValueChange = onNotesChange,
+                label = { Text("Notes") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 3,
+                maxLines = 6
+            )
+        }
+
+        if (visibleReadings.isNotEmpty()) {
+            item {
+                Text(
+                    "Temperature Readings",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            items(visibleReadings, key = { it.id }) { draft ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = draft.timestampInput,
+                                onValueChange = { newValue ->
+                                    onReadingsChange(readings.map {
+                                        if (it.id == draft.id) it.copy(timestampInput = newValue) else it
+                                    })
+                                },
+                                label = { Text("Time") },
+                                placeholder = { Text("MM:SS") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = draft.tempInput,
+                                onValueChange = { newValue ->
+                                    onReadingsChange(readings.map {
+                                        if (it.id == draft.id) it.copy(tempInput = newValue) else it
+                                    })
+                                },
+                                label = { Text("Temp") },
+                                suffix = { Text(temperatureUnit.symbol) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            IconButton(onClick = { onDeletedReadingIdsChange(deletedReadingIds + draft.id) }) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Delete reading",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = draft.isFirstCrack,
+                                onCheckedChange = { checked ->
+                                    onReadingsChange(readings.map {
+                                        when (it.id) {
+                                            draft.id -> it.copy(isFirstCrack = checked)
+                                            else -> if (checked) it.copy(isFirstCrack = false) else it
+                                        }
+                                    })
+                                }
+                            )
+                            Text("First Crack", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(Modifier.height(16.dp)) }
+    }
 }
 
 @Composable
