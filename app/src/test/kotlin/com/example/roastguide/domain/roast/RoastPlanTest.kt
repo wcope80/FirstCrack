@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.pow
 
 class RoastPlanTest {
 
@@ -23,37 +24,144 @@ class RoastPlanTest {
     }
 
     @Test
-    fun `build creates plan that hits target with declining ror`() {
+    fun `build anchors the power curve exactly at turning point and target`() {
         val plan = RoastPlan.build(
             anchorTimeSec = 90,
             anchorTempF = 200.0,
-            targetTimeSec = 600,
+            targetTimeSec = 630,
             targetTempF = 430.0
-        )
-        assertNotNull(plan!!)
-        assertEquals(200.0, plan.tempAt(90), 1e-4)
-        assertEquals(430.0, plan.tempAt(600), 1e-4)
+        )!!
 
-        val startRor = plan.rorAt(90)
-        val midRor = plan.rorAt(345)
-        val endRor = plan.rorAt(600)
-        assertTrue("ROR should decline", startRor > midRor && midRor > endRor)
-        assertTrue("End ROR should be positive", endRor > 0.0)
-        assertEquals(startRor / 3.0, endRor, 1e-4)
-
-        val avgRor = (430.0 - 200.0) / ((600 - 90) / 60.0)
-        assertEquals(avgRor, (startRor + endRor) / 2.0, 1e-4)
+        assertEquals(RoastPlan.DEFAULT_CURVE_EXPONENT, plan.curveExponent, delta)
+        assertEquals(200.0, plan.tempAt(90), delta)
+        assertEquals(430.0, plan.tempAt(630), delta)
+        assertEquals(200.0, plan.tempAt(0), delta)
+        assertEquals(430.0, plan.tempAt(900), delta)
     }
 
     @Test
-    fun `tempAt and rorAt clamp to plan window`() {
-        val plan = RoastPlan.build(100, 220.0, 700, 420.0)!!
-        assertEquals(plan.tempAt(100), plan.tempAt(0), 1e-6)
-        assertEquals(plan.tempAt(700), plan.tempAt(1000), 1e-6)
-        assertEquals(plan.rorAt(100), plan.rorAt(50), 1e-6)
-        assertEquals(plan.rorAt(700), plan.rorAt(900), 1e-6)
-        assertTrue(plan.tempAt(400) > plan.tempAt(100))
-        assertTrue(plan.tempAt(400) < plan.tempAt(700))
+    fun `default curve follows the requested power formula`() {
+        val plan = RoastPlan.build(
+            anchorTimeSec = 90,
+            anchorTempF = 200.0,
+            targetTimeSec = 630,
+            targetTempF = 430.0
+        )!!
+
+        val quarterTime = 225 // u = 0.25
+        val u = 0.25
+        val expected = 200.0 + (430.0 - 200.0) * (1.0 - (1.0 - u).pow(1.85))
+        assertEquals(expected, plan.tempAt(quarterTime), delta)
+    }
+
+    @Test
+    fun `temperature increases monotonically and ror declines to zero`() {
+        val plan = RoastPlan.build(
+            anchorTimeSec = 90,
+            anchorTempF = 200.0,
+            targetTimeSec = 630,
+            targetTempF = 430.0
+        )!!
+
+        var previousTemp = plan.tempAt(plan.anchorTimeSec)
+        for (timeSec in plan.anchorTimeSec..plan.targetTimeSec step 5) {
+            val currentTemp = plan.tempAt(timeSec)
+            assertTrue("temperature should not decrease", currentTemp >= previousTemp - delta)
+            previousTemp = currentTemp
+        }
+
+        val startRor = plan.rorAt(90)
+        val quarterRor = plan.rorAt(225)
+        val midRor = plan.rorAt(360)
+        val lateRor = plan.rorAt(495)
+        val endRor = plan.rorAt(630)
+        assertTrue(startRor > quarterRor)
+        assertTrue(quarterRor > midRor)
+        assertTrue(midRor > lateRor)
+        assertTrue(lateRor > endRor)
+        assertEquals(0.0, endRor, delta)
+        assertEquals(0.0, plan.rorAt(900), delta)
+    }
+
+    @Test
+    fun `start ror reflects exponent and average planned rise`() {
+        val plan = RoastPlan.build(
+            anchorTimeSec = 90,
+            anchorTempF = 200.0,
+            targetTimeSec = 630,
+            targetTempF = 430.0
+        )!!
+
+        val averageRor = (430.0 - 200.0) / ((630 - 90) / 60.0)
+        assertEquals(averageRor, plan.averageRorFPerMin, delta)
+        assertEquals(averageRor * RoastPlan.DEFAULT_CURVE_EXPONENT, plan.startRorFPerMin, delta)
+        assertEquals(averageRor * 1.85, plan.rorAt(90), delta)
+        assertEquals(0.0, plan.endRorFPerMin, delta)
+    }
+
+    @Test
+    fun `higher exponent front loads the curve without moving anchors`() {
+        val gentle = RoastPlan.build(90, 200.0, 630, 430.0, curveExponent = 1.5)!!
+        val standard = RoastPlan.build(90, 200.0, 630, 430.0)!!
+        val steep = RoastPlan.build(90, 200.0, 630, 430.0, curveExponent = 2.2)!!
+
+        assertEquals(200.0, gentle.tempAt(90), delta)
+        assertEquals(430.0, gentle.tempAt(630), delta)
+        assertEquals(200.0, steep.tempAt(90), delta)
+        assertEquals(430.0, steep.tempAt(630), delta)
+
+        val midTime = 360
+        assertTrue(gentle.tempAt(midTime) < standard.tempAt(midTime))
+        assertTrue(standard.tempAt(midTime) < steep.tempAt(midTime))
+        assertTrue(gentle.startRorFPerMin < standard.startRorFPerMin)
+        assertTrue(standard.startRorFPerMin < steep.startRorFPerMin)
+    }
+
+    @Test
+    fun `exponent is clamped to supported range`() {
+        assertEquals(1.5, RoastPlan.sanitizeCurveExponent(0.5), delta)
+        assertEquals(2.2, RoastPlan.sanitizeCurveExponent(5.0), delta)
+        assertEquals(RoastPlan.DEFAULT_CURVE_EXPONENT, RoastPlan.sanitizeCurveExponent(Double.NaN), delta)
+        assertEquals(
+            RoastPlan.DEFAULT_CURVE_EXPONENT,
+            RoastPlan.sanitizeCurveExponent(Double.POSITIVE_INFINITY),
+            delta
+        )
+
+        val plan = RoastPlan.build(90, 200.0, 630, 430.0, curveExponent = 9.0)!!
+        assertEquals(RoastPlan.MAX_CURVE_EXPONENT, plan.curveExponent, delta)
+    }
+
+    @Test
+    fun `ror matches the local slope of the temperature curve`() {
+        val plan = RoastPlan.build(90, 200.0, 630, 430.0)!!
+        val timeSec = 360
+        val slopePerSecond = (plan.tempAt(timeSec + 1) - plan.tempAt(timeSec - 1)) / 2.0
+        assertEquals(plan.rorAt(timeSec), slopePerSecond * 60.0, 1e-2)
+    }
+
+    @Test
+    fun `sample times include exact anchors and stay dense enough`() {
+        val plan = RoastPlan.build(90, 200.0, 630, 430.0)!!
+        val times = plan.sampleTimes(stepSec = 12)
+        assertEquals(plan.anchorTimeSec, times.first())
+        assertEquals(plan.targetTimeSec, times.last())
+        assertEquals(46, times.size) // 45 twelve-second intervals
+        for (i in 1 until times.size) {
+            assertEquals(12, times[i] - times[i - 1])
+        }
+
+        val shortPlan = RoastPlan.build(100, 200.0, 200, 300.0)!!
+        val shortTimes = shortPlan.sampleTimes(stepSec = 12)
+        assertEquals(25, shortTimes.size) // minimum sample count
+        assertEquals(shortPlan.anchorTimeSec, shortTimes.first())
+        assertEquals(shortPlan.targetTimeSec, shortTimes.last())
+
+        val longPlan = RoastPlan.build(0, 200.0, 3600, 430.0)!!
+        val longTimes = longPlan.sampleTimes(stepSec = 12)
+        assertEquals(241, longTimes.size) // maximum sample count
+        assertEquals(longPlan.anchorTimeSec, longTimes.first())
+        assertEquals(longPlan.targetTimeSec, longTimes.last())
     }
 
     @Test

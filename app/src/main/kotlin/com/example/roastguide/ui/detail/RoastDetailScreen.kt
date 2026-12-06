@@ -313,6 +313,14 @@ private fun RoastDetailContent(
     val seconds = roast.session.durationSeconds % 60
     val firstCrackSeconds = roast.firstCrackSeconds()
     val firstCrackTempF = roast.firstCrackTempF()
+    val targetPlan = roast.readings.minByOrNull { it.timestampSeconds }?.let { turningPoint ->
+        RoastPlan.build(
+            anchorTimeSec = turningPoint.timestampSeconds,
+            anchorTempF = turningPoint.temperatureF,
+            targetTimeSec = roast.session.targetDurationSeconds,
+            targetTempF = roast.session.targetDropTempF
+        )
+    }
 
     LazyColumn(
         modifier = modifier
@@ -436,20 +444,29 @@ private fun RoastDetailContent(
                         readings = roast.readings,
                         firstCrackSeconds = firstCrackSeconds,
                         chargeTempF = roast.session.chargeTempF,
-                        targetDropTempF = roast.session.targetDropTempF,
-                        targetDurationSeconds = roast.session.targetDurationSeconds,
+                        targetPlan = targetPlan,
                         temperatureUnit = temperatureUnit,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(220.dp)
                     )
                     Spacer(Modifier.height(8.dp))
-                    val hasTargetPlan = roast.session.targetDropTempF != null &&
-                        roast.session.targetDurationSeconds != null
                     ChartLegend(
                         hasFirstCrack = firstCrackSeconds != null,
-                        hasTargetPlan = hasTargetPlan
+                        hasTargetPlan = targetPlan != null
                     )
+                    if (targetPlan == null &&
+                        roast.session.targetDropTempF != null &&
+                        roast.session.targetDurationSeconds != null
+                    ) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Target plan needs a target time after the turning point " +
+                                "and a higher drop temp.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -524,8 +541,7 @@ private fun TemperatureCurveChart(
     readings: List<TemperatureReadingEntity>,
     firstCrackSeconds: Int?,
     chargeTempF: Double?,
-    targetDropTempF: Double?,
-    targetDurationSeconds: Int?,
+    targetPlan: RoastPlan.Plan?,
     temperatureUnit: TemperatureUnit,
     modifier: Modifier = Modifier
 ) {
@@ -552,13 +568,7 @@ private fun TemperatureCurveChart(
             val hasCharge = chargeTempF != null
             val chartStart = 0f
 
-            val turningPoint = sortedReadings.first()
-            val plan = RoastPlan.build(
-                anchorTimeSec = turningPoint.timestampSeconds,
-                anchorTempF = turningPoint.temperatureF,
-                targetTimeSec = targetDurationSeconds,
-                targetTempF = targetDropTempF
-            )
+            val plan = targetPlan
             val planEndSec = plan?.targetTimeSec?.toFloat() ?: 0f
             val maxTime = maxOf(
                 sortedReadings.maxOf { it.timestampSeconds }.toFloat(),
@@ -567,12 +577,15 @@ private fun TemperatureCurveChart(
                 1f
             )
 
-            val referenceTemps = if (plan != null) {
-                val samples = 24
-                (0..samples).map { i ->
-                    val t = plan.anchorTimeSec + ((plan.targetTimeSec - plan.anchorTimeSec) * i / samples)
-                    temperatureUnit.fromFahrenheit(plan.tempAt(t)).toFloat()
+            val planPoints = plan?.let { activePlan ->
+                activePlan.sampleTimes().map { timeSec ->
+                    timeSec.toFloat() to temperatureUnit
+                        .fromFahrenheit(activePlan.tempAt(timeSec))
+                        .toFloat()
                 }
+            }.orEmpty()
+            val referenceTemps = if (plan != null) {
+                planPoints.map { it.second }
             } else {
                 ReferenceProfile.mediumRoast.map {
                     temperatureUnit.fromFahrenheit(it.temperatureF.toDouble()).toFloat()
@@ -614,13 +627,8 @@ private fun TemperatureCurveChart(
 
             // Reference/target plan curve.
             val referencePoints = if (plan != null) {
-                val samples = 24
-                (0..samples).map { i ->
-                    val t = plan.anchorTimeSec + ((plan.targetTimeSec - plan.anchorTimeSec) * i / samples)
-                    mapPoint(
-                        timeSeconds = t.toFloat(),
-                        tempF = temperatureUnit.fromFahrenheit(plan.tempAt(t)).toFloat()
-                    )
+                planPoints.map { (timeSec, tempF) ->
+                    mapPoint(timeSeconds = timeSec, tempF = tempF)
                 }
             } else {
                 val referenceStart = sortedReadings.first().timestampSeconds.toFloat()
@@ -633,7 +641,7 @@ private fun TemperatureCurveChart(
                 }
             }
             drawPath(
-                path = smoothPath(referencePoints),
+                path = if (plan != null) polylinePath(referencePoints) else smoothPath(referencePoints),
                 color = referenceColor,
                 style = Stroke(
                     width = 2.dp.toPx(),
@@ -794,6 +802,17 @@ private fun LegendItem(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+private fun polylinePath(points: List<Offset>): Path {
+    val path = Path()
+    if (points.isEmpty()) return path
+
+    path.moveTo(points.first().x, points.first().y)
+    for (i in 1 until points.size) {
+        path.lineTo(points[i].x, points[i].y)
+    }
+    return path
 }
 
 private fun smoothPath(points: List<Offset>): Path {

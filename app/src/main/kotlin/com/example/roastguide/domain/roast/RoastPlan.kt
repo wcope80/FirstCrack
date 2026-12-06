@@ -1,43 +1,100 @@
 package com.example.roastguide.domain.roast
 
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * Pure roast-planning and ROR math. All temperatures are °F and all times are seconds
  * from roast start (0:00 = charge/start) unless noted.
+ *
+ * The target plan is a power-eased temperature curve:
+ *
+ *     u = (t - t_tp) / (t_end - t_tp), clamped to 0..1
+ *     T(u) = T_tp + (T_end - T_tp) * (1 - (1 - u)^p)
+ *
+ * It starts exactly at the turning point, ends exactly at the target drop, and has a
+ * smoothly declining ROR that reaches zero at drop. The default exponent (1.85) gives
+ * a front-loaded curve; p = 2.0 produces a perfectly linear ROR decline.
  */
 object RoastPlan {
 
-    /** Fraction of start ROR at the end of the plan (steadily declining, linear). */
-    private const val END_ROR_FRACTION = 1.0 / 3.0
+    const val DEFAULT_CURVE_EXPONENT = 1.85
+    const val MIN_CURVE_EXPONENT = 1.5
+    const val MAX_CURVE_EXPONENT = 2.2
+
+    /**
+     * Provisional anchors for a future live target-plan preview before the real turning
+     * point is known. Not used by the Roast Details chart, which always has a TP.
+     */
+    const val DEFAULT_PROVISIONAL_TP_TIME_SEC = 60
+    const val DEFAULT_PROVISIONAL_TP_TEMP_F = 185.0
 
     data class Plan(
         val anchorTimeSec: Int,
         val anchorTempF: Double,
         val targetTimeSec: Int,
         val targetTempF: Double,
-        val startRorFPerMin: Double,
-        val endRorFPerMin: Double
+        val curveExponent: Double = DEFAULT_CURVE_EXPONENT
     ) {
-        private val durationSec: Double = (targetTimeSec - anchorTimeSec).toDouble()
+        val durationSec: Double = (targetTimeSec - anchorTimeSec).toDouble()
+        val temperatureRiseF: Double = targetTempF - anchorTempF
+
+        /** Average planned ROR from anchor to target (°F/min). */
+        val averageRorFPerMin: Double =
+            if (durationSec > 0.0) temperatureRiseF / (durationSec / 60.0) else 0.0
+
+        /** Planned ROR immediately after the anchor (°F/min). */
+        val startRorFPerMin: Double = averageRorFPerMin * curveExponent
+
+        /** The power curve tapers to zero ROR at the target. */
+        val endRorFPerMin: Double = 0.0
+
+        private fun progressAt(timeSec: Int): Double {
+            if (durationSec <= 0.0) return 1.0
+            return ((timeSec - anchorTimeSec) / durationSec).coerceIn(0.0, 1.0)
+        }
 
         /** Planned temperature at [timeSec], clamped to the plan window. */
         fun tempAt(timeSec: Int): Double {
             if (durationSec <= 0.0) return targetTempF
-            val t = timeSec.coerceIn(anchorTimeSec, targetTimeSec)
-            val f = (t - anchorTimeSec) / durationSec // 0..1
-            val rorAtF = startRorFPerMin + (endRorFPerMin - startRorFPerMin) * f
-            val avgRorSoFar = (startRorFPerMin + rorAtF) / 2.0
-            val minutes = (t - anchorTimeSec) / 60.0
-            return anchorTempF + avgRorSoFar * minutes
+            val u = progressAt(timeSec)
+            if (u <= 0.0) return anchorTempF
+            if (u >= 1.0) return targetTempF
+            return anchorTempF + temperatureRiseF * (1.0 - (1.0 - u).pow(curveExponent))
         }
 
         /** Planned ROR (°F/min) at [timeSec], clamped to the plan window. */
         fun rorAt(timeSec: Int): Double {
             if (durationSec <= 0.0) return 0.0
-            val t = timeSec.coerceIn(anchorTimeSec, targetTimeSec)
-            val f = (t - anchorTimeSec) / durationSec
-            return startRorFPerMin + (endRorFPerMin - startRorFPerMin) * f
+            val u = progressAt(timeSec)
+            if (u >= 1.0) return 0.0
+            return startRorFPerMin * (1.0 - u).pow(curveExponent - 1.0)
+        }
+
+        /**
+         * Evenly spaced sample times for drawing the plan, including both anchors.
+         * Uses roughly [stepSec] between points, with bounds on the point count.
+         */
+        fun sampleTimes(
+            stepSec: Int = 12,
+            minSamples: Int = 24,
+            maxSamples: Int = 240
+        ): List<Int> {
+            if (durationSec <= 0.0) return listOf(anchorTimeSec, targetTimeSec)
+            val step = stepSec.coerceAtLeast(1)
+            val minCount = minSamples.coerceAtLeast(1)
+            val maxCount = maxSamples.coerceAtLeast(minCount)
+            val needed = ceil(durationSec / step).toInt().coerceAtLeast(minCount)
+            val intervals = needed.coerceAtMost(maxCount)
+            return (0..intervals).map { i ->
+                when (i) {
+                    0 -> anchorTimeSec
+                    intervals -> targetTimeSec
+                    else -> (anchorTimeSec + durationSec * i / intervals).roundToInt()
+                }
+            }
         }
     }
 
@@ -48,15 +105,21 @@ object RoastPlan {
         val withinTolerance: Boolean
     )
 
+    /** Clamp an exponent to the supported range; non-finite values fall back to the default. */
+    fun sanitizeCurveExponent(value: Double): Double =
+        if (!value.isFinite()) DEFAULT_CURVE_EXPONENT
+        else value.coerceIn(MIN_CURVE_EXPONENT, MAX_CURVE_EXPONENT)
+
     /**
      * Build a plan anchored at the turning point that hits [targetTempF] at [targetTimeSec]
-     * with a steadily (linearly) declining ROR. Returns null if targets/anchor are unusable.
+     * with a smoothly declining ROR. Returns null if targets/anchor are unusable.
      */
     fun build(
         anchorTimeSec: Int,
         anchorTempF: Double,
         targetTimeSec: Int?,
-        targetTempF: Double?
+        targetTempF: Double?,
+        curveExponent: Double = DEFAULT_CURVE_EXPONENT
     ): Plan? {
         if (targetTimeSec == null || targetTempF == null) return null
         if (targetTimeSec <= anchorTimeSec) return null
@@ -64,16 +127,12 @@ object RoastPlan {
         if (durationMin <= 0.0) return null
         val avgRor = (targetTempF - anchorTempF) / durationMin
         if (avgRor <= 0.0) return null
-        val k = END_ROR_FRACTION
-        val startRor = 2.0 * avgRor / (1.0 + k)
-        val endRor = startRor * k
         return Plan(
             anchorTimeSec = anchorTimeSec,
             anchorTempF = anchorTempF,
             targetTimeSec = targetTimeSec,
             targetTempF = targetTempF,
-            startRorFPerMin = startRor,
-            endRorFPerMin = endRor
+            curveExponent = sanitizeCurveExponent(curveExponent)
         )
     }
 
