@@ -40,7 +40,8 @@ class ExportServiceTest {
                 preBatchWeightG = 250.0,
                 postBatchWeightG = 212.5,
                 targetDropTempF = 428.0,
-                targetDurationSeconds = 600
+                targetDurationSeconds = 600,
+                targetCurveExponent = 2.05
             ),
             readings = listOf(
                 TemperatureReadingEntity(id = 1, roastSessionId = 1, timestampSeconds = 90, temperatureF = 200.0),
@@ -65,6 +66,7 @@ class ExportServiceTest {
         assertTrue(content.contains("\"postBatchWeightG\": 212.5"))
         assertTrue(content.contains("\"targetDropTempF\": 428.0"))
         assertTrue(content.contains("\"targetDurationSeconds\": 600"))
+        assertTrue(content.contains("\"targetCurveExponent\": 2.05"))
         assertTrue(content.contains("\"timestampSeconds\": 90"))
         assertTrue(content.contains("\"temperatureF\": 200.0"))
 

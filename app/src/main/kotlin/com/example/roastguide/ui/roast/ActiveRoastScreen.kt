@@ -36,6 +36,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.roastguide.R
 import com.example.roastguide.data.RoastRepository
 import com.example.roastguide.data.TemperatureUnit
+import com.example.roastguide.ui.components.TargetCurveSelector
+import com.example.roastguide.ui.components.formatTargetCurveExponent
+import com.example.roastguide.ui.components.targetCurveExponentLabel
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -185,6 +188,7 @@ fun ActiveRoastScreen(
                 onChargeTempChange = viewModel::updateChargeTemp,
                 onTargetTempChange = viewModel::updateTargetTemp,
                 onTargetTimeChange = viewModel::updateTargetTime,
+                onTargetCurveExponentChange = viewModel::updateTargetCurveExponent,
                 onStart = viewModel::startTimer,
                 modifier = Modifier.padding(innerPadding)
             )
@@ -288,6 +292,7 @@ private fun SetupContent(
     onChargeTempChange: (String) -> Unit,
     onTargetTempChange: (String) -> Unit,
     onTargetTimeChange: (String) -> Unit,
+    onTargetCurveExponentChange: (Double) -> Unit,
     onStart: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -355,6 +360,13 @@ private fun SetupContent(
                     singleLine = true
                 )
             }
+        }
+        item {
+            TargetCurveSelector(
+                exponent = uiState.targetCurveExponent,
+                onExponentChange = onTargetCurveExponentChange,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         item {
             TimerDisplay(
@@ -546,6 +558,7 @@ private fun FinishingContent(
                 readingCount = uiState.recordings.size,
                 targetTempInput = uiState.targetTempInput,
                 targetTimeInput = uiState.targetTimeInput,
+                targetCurveExponent = uiState.targetCurveExponent,
                 unit = unit
             )
         }
@@ -822,6 +835,7 @@ private fun FinishSummaryCard(
     readingCount: Int,
     targetTempInput: String,
     targetTimeInput: String,
+    targetCurveExponent: Double,
     unit: TemperatureUnit
 ) {
     val preWeight = preBatchWeightInput.toDoubleOrNull()
@@ -873,6 +887,13 @@ private fun FinishSummaryCard(
             SummaryRow("Charge Temp", formatTempInput(chargeTempInput, unit))
             if (targetTimeInput.isNotBlank()) SummaryRow("Target Time", targetTimeInput)
             if (targetTempInput.isNotBlank()) SummaryRow("Target Drop Temp", formatTempInput(targetTempInput, unit))
+            if (targetTimeInput.isNotBlank() || targetTempInput.isNotBlank()) {
+                SummaryRow(
+                    "Curve Aggressiveness",
+                    "${targetCurveExponentLabel(targetCurveExponent)} " +
+                        "(${formatTargetCurveExponent(targetCurveExponent)})"
+                )
+            }
             SummaryRow("Pre-Batch", formatWeightInput(preBatchWeightInput))
             SummaryRow("Post-Batch", formatWeightInput(postBatchWeightInput))
             weightLossText?.let { SummaryRow("Weight Loss", it) }

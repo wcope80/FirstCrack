@@ -43,6 +43,7 @@ data class ActiveRoastUiState(
     val chargeTempInput: String = "",
     val targetTempInput: String = "",
     val targetTimeInput: String = "",
+    val targetCurveExponent: Double = RoastPlan.DEFAULT_CURVE_EXPONENT,
     val turningPointTempInput: String = "",
     val roastLevel: String = "Medium",
     val notes: String = "",
@@ -155,6 +156,19 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
         _uiState.update { it.copy(targetTimeInput = time) }
     }
 
+    fun updateTargetCurveExponent(exponent: Double) {
+        _uiState.update { state ->
+            val updated = state.copy(
+                targetCurveExponent = RoastPlan.sanitizeCurveExponent(exponent)
+            )
+            if (updated.recordings.isNotEmpty()) {
+                updated.copy(roastFeedback = computeFeedback(updated, updated.recordings))
+            } else {
+                updated
+            }
+        }
+    }
+
     private fun computeFeedback(
         state: ActiveRoastUiState,
         recordings: List<TempEntry>
@@ -169,7 +183,8 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
             anchorTimeSec = turningPoint.timestampSeconds,
             anchorTempF = turningPoint.temperatureF,
             targetTimeSec = targetDurationSeconds,
-            targetTempF = targetDropTempF
+            targetTempF = targetDropTempF,
+            curveExponent = state.targetCurveExponent
         ) ?: return null
 
         val latest = recordings.last()
@@ -301,7 +316,8 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
                     preBatchWeightG = state.preBatchWeightInput.toDoubleOrNull(),
                     postBatchWeightG = state.postBatchWeightInput.toDoubleOrNull(),
                     targetDropTempF = targetDropTempF,
-                    targetDurationSeconds = targetDurationSeconds
+                    targetDurationSeconds = targetDurationSeconds,
+                    targetCurveExponent = RoastPlan.sanitizeCurveExponent(state.targetCurveExponent)
                 )
                 val sessionId = repository.createSession(session)
 

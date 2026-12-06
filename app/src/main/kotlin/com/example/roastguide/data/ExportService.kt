@@ -29,6 +29,7 @@ data class ExportedRoast(
     val postBatchWeightG: Double? = null,
     val targetDropTempF: Double? = null,
     val targetDurationSeconds: Int? = null,
+    val targetCurveExponent: Double,
     val firstCrackSeconds: Int? = null,
     val firstCrackTempF: Double? = null
 )
@@ -98,6 +99,7 @@ class ExportService(private val context: Context) {
             postBatchWeightG = roast.session.postBatchWeightG,
             targetDropTempF = roast.session.targetDropTempF,
             targetDurationSeconds = roast.session.targetDurationSeconds,
+            targetCurveExponent = roast.session.targetCurveExponent,
             firstCrackSeconds = roast.firstCrackSeconds(),
             firstCrackTempF = roast.firstCrackTempF()
         )

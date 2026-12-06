@@ -49,7 +49,8 @@ class RoastRepositoryTest {
                 roastLevel = "Medium",
                 notes = "Notes",
                 targetDropTempF = 430.0,
-                targetDurationSeconds = 600
+                targetDurationSeconds = 600,
+                targetCurveExponent = 2.1
             )
         )
         repository.addReadings(
@@ -69,6 +70,7 @@ class RoastRepositoryTest {
         assertEquals(3, withReadings!!.readings.size)
         assertEquals(listOf(90, 300, 600), withReadings.readings.map { it.timestampSeconds })
         assertEquals(430.0, withReadings.session.targetDropTempF ?: 0.0, 0.001)
+        assertEquals(2.1, withReadings.session.targetCurveExponent, 0.001)
 
         val readingsFlow = repository.getReadingsForSession(sessionId).first()
         assertEquals(3, readingsFlow.size)

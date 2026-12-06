@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [RoastSessionEntity::class, TemperatureReadingEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class RoastDatabase : RoomDatabase() {
@@ -65,40 +65,59 @@ abstract class RoastDatabase : RoomDatabase() {
                 if (!hasLegacyFcSeconds) return
 
                 val hasLegacyFcTemp = "firstcracktempf" in sessionColumns
-                val legacyFcTempExpr = if (hasLegacyFcTemp) "COALESCE(s.firstCrackTempF, 0.0)" else "0.0"
+                val legacyFcTempExpr = if (hasLegacyFcTemp) "COALESCE(firstCrackTempF, 0.0)" else "0.0"
 
-                // Mark the reading closest to the legacy session first-crack time.
-                db.execSQL(
-                    """
-                    UPDATE temperature_readings
-                    SET isFirstCrack = 1
-                    WHERE id IN (
-                        SELECT r.id
-                        FROM temperature_readings r
-                        INNER JOIN roast_sessions s ON r.roastSessionId = s.id
-                        WHERE s.firstCrackSeconds IS NOT NULL
-                          AND r.id = (
-                              SELECT r2.id
-                              FROM temperature_readings r2
-                              WHERE r2.roastSessionId = s.id
-                              ORDER BY ABS(r2.timestampSeconds - s.firstCrackSeconds), r2.id
-                              LIMIT 1
-                          )
-                    )
-                    """.trimIndent()
+                data class LegacyFirstCrack(
+                    val sessionId: Long,
+                    val seconds: Int,
+                    val tempF: Double
                 )
-                // If legacy FC exists but no reading could be marked (e.g. no readings), insert one.
+
+                val legacyFirstCracks = mutableListOf<LegacyFirstCrack>()
+                db.query(
+                    "SELECT id, firstCrackSeconds, $legacyFcTempExpr " +
+                        "FROM roast_sessions WHERE firstCrackSeconds IS NOT NULL"
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        legacyFirstCracks += LegacyFirstCrack(
+                            sessionId = cursor.getLong(0),
+                            seconds = cursor.getInt(1),
+                            tempF = cursor.getDouble(2)
+                        )
+                    }
+                }
+
+                for (legacy in legacyFirstCracks) {
+                    // Mark the reading closest to the legacy session first-crack time.
+                    val readingId = db.query(
+                        "SELECT id FROM temperature_readings WHERE roastSessionId = ? " +
+                            "ORDER BY ABS(timestampSeconds - ?), id LIMIT 1",
+                        arrayOf<Any>(legacy.sessionId, legacy.seconds)
+                    ).use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getLong(0) else null
+                    }
+                    if (readingId != null) {
+                        db.execSQL(
+                            "UPDATE temperature_readings SET isFirstCrack = 1 WHERE id = ?",
+                            arrayOf(readingId)
+                        )
+                    } else {
+                        // If no reading could be marked (e.g. no readings), insert one.
+                        db.execSQL(
+                            "INSERT INTO temperature_readings " +
+                                "(roastSessionId, timestampSeconds, temperatureF, isFirstCrack) " +
+                                "VALUES (?, ?, ?, 1)",
+                            arrayOf<Any>(legacy.sessionId, legacy.seconds, legacy.tempF)
+                        )
+                    }
+                }
+            }
+        }
+
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
-                    """
-                    INSERT INTO temperature_readings (roastSessionId, timestampSeconds, temperatureF, isFirstCrack)
-                    SELECT s.id, s.firstCrackSeconds, $legacyFcTempExpr, 1
-                    FROM roast_sessions s
-                    WHERE s.firstCrackSeconds IS NOT NULL
-                      AND NOT EXISTS (
-                          SELECT 1 FROM temperature_readings r
-                          WHERE r.roastSessionId = s.id AND r.isFirstCrack = 1
-                      )
-                    """.trimIndent()
+                    "ALTER TABLE roast_sessions ADD COLUMN targetCurveExponent REAL NOT NULL DEFAULT 1.85"
                 )
             }
         }
@@ -115,7 +134,8 @@ abstract class RoastDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .build()
                 INSTANCE = instance

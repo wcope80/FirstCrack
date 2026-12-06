@@ -1,6 +1,7 @@
 package com.example.roastguide.data.local
 
 import androidx.room.*
+import com.example.roastguide.domain.roast.RoastPlan
 
 @Entity(tableName = "roast_sessions")
 data class RoastSessionEntity(
@@ -16,7 +17,9 @@ data class RoastSessionEntity(
     val preBatchWeightG: Double? = null, // green bean weight before the roast, grams
     val postBatchWeightG: Double? = null, // roasted bean weight after cooling, grams
     val targetDropTempF: Double? = null, // planned drop/end temperature, °F
-    val targetDurationSeconds: Int? = null // planned total roast time from start to drop, seconds
+    val targetDurationSeconds: Int? = null, // planned total roast time from start to drop, seconds
+    @ColumnInfo(defaultValue = "1.85")
+    val targetCurveExponent: Double = RoastPlan.DEFAULT_CURVE_EXPONENT // 1.5 gentle .. 2.2 steep
 )
 
 @Entity(

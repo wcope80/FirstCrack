@@ -181,6 +181,7 @@ class ActiveRoastViewModelTest {
         viewModel.updateBeanName("Target Bean")
         viewModel.updateTargetTime("10:00")
         viewModel.updateTargetTemp("430")
+        viewModel.updateTargetCurveExponent(2.05)
         viewModel.startTimer()
         advanceTimeBy(1_000)
         runCurrent()
@@ -193,6 +194,30 @@ class ActiveRoastViewModelTest {
         val session = dao.sessions.single()
         assertEquals(600, session.targetDurationSeconds)
         assertEquals(430.0, session.targetDropTempF ?: 0.0, 0.001)
+        assertEquals(2.05, session.targetCurveExponent, 0.001)
+    }
+
+    @Test
+    fun `curve exponent is clamped and saved`() = runTest(dispatcher) {
+        val dao = FakeRoastDao()
+        val viewModel = ActiveRoastViewModel(RoastRepository(dao))
+
+        viewModel.updateBeanName("Steep Bean")
+        viewModel.updateTargetTime("10:00")
+        viewModel.updateTargetTemp("430")
+        viewModel.updateTargetCurveExponent(9.0)
+        assertEquals(2.2, viewModel.uiState.value.targetCurveExponent, 0.001)
+
+        viewModel.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.updateTurningPointTemp("200")
+        viewModel.markTurningPoint()
+        viewModel.finishRoast("430")
+        viewModel.saveRoast()
+        advanceUntilIdle()
+
+        assertEquals(2.2, dao.sessions.single().targetCurveExponent, 0.001)
     }
 
     @Test
@@ -262,6 +287,11 @@ class ActiveRoastViewModelTest {
         assertNotNull(recFeedback)
         assertNotNull(recFeedback!!.actualRorFPerMin)
         assertTrue(recFeedback.actualRorFPerMin!! > 0.0)
+
+        viewModel.updateTargetCurveExponent(2.2)
+        val steepFeedback = viewModel.uiState.value.roastFeedback
+        assertNotNull(steepFeedback)
+        assertTrue(steepFeedback!!.tempDeltaF < recFeedback.tempDeltaF)
 
         viewModel.finishRoast("430")
         assertNotNull(viewModel.uiState.value.roastFeedback)

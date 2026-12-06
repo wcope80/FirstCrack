@@ -40,6 +40,9 @@ import com.example.roastguide.data.local.firstCrackSeconds
 import com.example.roastguide.data.local.firstCrackTempF
 import com.example.roastguide.domain.roast.RoastPlan
 import com.example.roastguide.domain.roast.parseTargetDurationSeconds
+import com.example.roastguide.ui.components.TargetCurveSelector
+import com.example.roastguide.ui.components.formatTargetCurveExponent
+import com.example.roastguide.ui.components.targetCurveExponentLabel
 import com.example.roastguide.ui.theme.ReferenceCurve
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -80,6 +83,9 @@ fun RoastDetailScreen(
     var editChargeTemp by remember { mutableStateOf("") }
     var editTargetTemp by remember { mutableStateOf("") }
     var editTargetTime by remember { mutableStateOf("") }
+    var editTargetCurveExponent by remember {
+        mutableStateOf(RoastPlan.DEFAULT_CURVE_EXPONENT)
+    }
     var editDuration by remember { mutableStateOf("") }
     var editReadings by remember { mutableStateOf<List<EditableReading>>(emptyList()) }
     var deletedReadingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -94,6 +100,7 @@ fun RoastDetailScreen(
         editChargeTemp = session.chargeTempF?.let { formatTempInputValue(it, temperatureUnit) } ?: ""
         editTargetTemp = session.targetDropTempF?.let { formatTempInputValue(it, temperatureUnit) } ?: ""
         editTargetTime = session.targetDurationSeconds?.let { formatDuration(it) } ?: ""
+        editTargetCurveExponent = RoastPlan.sanitizeCurveExponent(session.targetCurveExponent)
         editDuration = formatDuration(session.durationSeconds)
         deletedReadingIds = emptySet()
         editReadings = roast.readings.sortedBy { it.timestampSeconds }.map { reading ->
@@ -157,7 +164,8 @@ fun RoastDetailScreen(
             postBatchWeightG = editPostBatchWeight.toDoubleOrNull(),
             chargeTempF = editChargeTemp.toDoubleOrNull()?.let { temperatureUnit.toFahrenheit(it) },
             targetDropTempF = editTargetTemp.toDoubleOrNull()?.let { temperatureUnit.toFahrenheit(it) },
-            targetDurationSeconds = targetDuration
+            targetDurationSeconds = targetDuration,
+            targetCurveExponent = RoastPlan.sanitizeCurveExponent(editTargetCurveExponent)
         )
         scope.launch {
             repository.updateSession(updated)
@@ -255,6 +263,8 @@ fun RoastDetailScreen(
                 onTargetTempChange = { editTargetTemp = it },
                 targetTime = editTargetTime,
                 onTargetTimeChange = { editTargetTime = it },
+                targetCurveExponent = editTargetCurveExponent,
+                onTargetCurveExponentChange = { editTargetCurveExponent = it },
                 notes = editNotes,
                 onNotesChange = { editNotes = it },
                 readings = editReadings,
@@ -318,7 +328,8 @@ private fun RoastDetailContent(
             anchorTimeSec = turningPoint.timestampSeconds,
             anchorTempF = turningPoint.temperatureF,
             targetTimeSec = roast.session.targetDurationSeconds,
-            targetTempF = roast.session.targetDropTempF
+            targetTempF = roast.session.targetDropTempF,
+            curveExponent = roast.session.targetCurveExponent
         )
     }
 
@@ -356,6 +367,15 @@ private fun RoastDetailContent(
                     }
                     roast.session.targetDropTempF?.let { targetTemp ->
                         DetailRow("Target Drop Temp", temperatureUnit.format(targetTemp))
+                    }
+                    if (roast.session.targetDropTempF != null ||
+                        roast.session.targetDurationSeconds != null
+                    ) {
+                        DetailRow(
+                            "Curve Aggressiveness",
+                            "${targetCurveExponentLabel(roast.session.targetCurveExponent)} " +
+                                "(${formatTargetCurveExponent(roast.session.targetCurveExponent)})"
+                        )
                     }
                     roast.session.chargeTempF?.let { chargeTemp ->
                         DetailRow("Charge Temp", temperatureUnit.format(chargeTemp))
@@ -877,6 +897,8 @@ private fun RoastEditContent(
     onTargetTempChange: (String) -> Unit,
     targetTime: String,
     onTargetTimeChange: (String) -> Unit,
+    targetCurveExponent: Double,
+    onTargetCurveExponentChange: (Double) -> Unit,
     notes: String,
     onNotesChange: (String) -> Unit,
     readings: List<EditableReading>,
@@ -987,6 +1009,13 @@ private fun RoastEditContent(
                     singleLine = true
                 )
             }
+        }
+        item {
+            TargetCurveSelector(
+                exponent = targetCurveExponent,
+                onExponentChange = onTargetCurveExponentChange,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         item {
             OutlinedTextField(
