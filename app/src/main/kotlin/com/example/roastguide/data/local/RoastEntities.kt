@@ -9,7 +9,7 @@ data class RoastSessionEntity(
     val beanName: String,
     val roastDate: Long, // epoch millis
     val durationSeconds: Int,
-    val roastLevel: String = "", // e.g. "Light", "Medium", "Dark"
+    val roastLevel: String = "", // e.g. "City+", "Full City"
     val notes: String = "",
     val firstCrackSeconds: Int? = null, // seconds since roast start, null if not marked
     val chargeTempF: Double? = null,

@@ -25,11 +25,11 @@ object RoastPlan {
     const val MAX_CURVE_EXPONENT = 2.2
 
     /**
-     * Provisional anchors for a future live target-plan preview before the real turning
-     * point is known. Not used by the Roast Details chart, which always has a TP.
+     * Provisional anchors for the setup-screen target-plan preview before the real turning
+     * point is known. The preview estimates the turning-point temperature as half of the
+     * charge temperature.
      */
     const val DEFAULT_PROVISIONAL_TP_TIME_SEC = 60
-    const val DEFAULT_PROVISIONAL_TP_TEMP_F = 185.0
 
     data class Plan(
         val anchorTimeSec: Int,
@@ -109,6 +109,32 @@ object RoastPlan {
     fun sanitizeCurveExponent(value: Double): Double =
         if (!value.isFinite()) DEFAULT_CURVE_EXPONENT
         else value.coerceIn(MIN_CURVE_EXPONENT, MAX_CURVE_EXPONENT)
+
+    /**
+     * Build the setup-screen preview plan using the provisional turning point. The
+     * provisional turning-point temperature is half of [chargeTempF]. Returns null when
+     * the charge or targets are missing or unusable, or when the target time is not after
+     * the provisional turning point.
+     */
+    fun buildProvisional(
+        chargeTempF: Double?,
+        targetTimeSec: Int?,
+        targetTempF: Double?,
+        curveExponent: Double = DEFAULT_CURVE_EXPONENT
+    ): Plan? {
+        val anchorTempF = provisionalTurningPointTempF(chargeTempF) ?: return null
+        return build(
+            anchorTimeSec = DEFAULT_PROVISIONAL_TP_TIME_SEC,
+            anchorTempF = anchorTempF,
+            targetTimeSec = targetTimeSec,
+            targetTempF = targetTempF,
+            curveExponent = curveExponent
+        )
+    }
+
+    /** Estimate the turning-point temperature as half of the charge temperature. */
+    fun provisionalTurningPointTempF(chargeTempF: Double?): Double? =
+        chargeTempF?.takeIf { it.isFinite() && it > 0.0 }?.let { it / 2.0 }
 
     /**
      * Build a plan anchored at the turning point that hits [targetTempF] at [targetTimeSec]

@@ -38,6 +38,7 @@ import com.example.roastguide.data.local.RoastWithReadings
 import com.example.roastguide.data.local.TemperatureReadingEntity
 import com.example.roastguide.data.local.firstCrackSeconds
 import com.example.roastguide.data.local.firstCrackTempF
+import com.example.roastguide.domain.roast.RoastLevels
 import com.example.roastguide.domain.roast.RoastPlan
 import com.example.roastguide.domain.roast.parseTargetDurationSeconds
 import com.example.roastguide.ui.components.TargetCurveSelector
@@ -76,7 +77,7 @@ fun RoastDetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var isEditing by remember { mutableStateOf(false) }
     var editBeanName by remember { mutableStateOf("") }
-    var editRoastLevel by remember { mutableStateOf("Medium") }
+    var editRoastLevel by remember { mutableStateOf(RoastLevels.DEFAULT) }
     var editNotes by remember { mutableStateOf("") }
     var editPreBatchWeight by remember { mutableStateOf("") }
     var editPostBatchWeight by remember { mutableStateOf("") }
@@ -93,7 +94,7 @@ fun RoastDetailScreen(
     fun populateEditFields(roast: RoastWithReadings) {
         val session = roast.session
         editBeanName = session.beanName
-        editRoastLevel = session.roastLevel.ifBlank { "Medium" }
+        editRoastLevel = RoastLevels.normalize(session.roastLevel)
         editNotes = session.notes
         editPreBatchWeight = session.preBatchWeightG?.let { formatWeightValue(it) } ?: ""
         editPostBatchWeight = session.postBatchWeightG?.let { formatWeightValue(it) } ?: ""
@@ -361,7 +362,7 @@ private fun RoastDetailContent(
                     Spacer(Modifier.height(8.dp))
                     DetailRow("Date", dateFormat.format(Date(roast.session.roastDate)))
                     DetailRow("Duration", String.format("%02d:%02d", minutes, seconds))
-                    DetailRow("Roast Level", roast.session.roastLevel)
+                    DetailRow("Roast Level", RoastLevels.display(roast.session.roastLevel))
                     roast.session.targetDurationSeconds?.let { targetSec ->
                         DetailRow("Target Time", String.format("%02d:%02d", targetSec / 60, targetSec % 60))
                     }
@@ -861,10 +862,6 @@ private fun smoothPath(points: List<Offset>): Path {
     return path
 }
 
-private val DETAIL_ROAST_LEVELS = listOf(
-    "Light", "Light-Medium", "Medium", "Medium-Dark", "Dark", "Vienna", "French", "Italian"
-)
-
 private fun formatDuration(totalSeconds: Int): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
@@ -927,20 +924,21 @@ private fun RoastEditContent(
         }
         item {
             Text("Roast Level", style = MaterialTheme.typography.labelLarge)
+            val selectedLevel = RoastLevels.normalize(roastLevel)
             Text(
-                roastLevel,
+                selectedLevel,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
             )
-            val selectedIndex = DETAIL_ROAST_LEVELS.indexOf(roastLevel).takeIf { it >= 0 } ?: 2
+            val selectedIndex = RoastLevels.indexOf(selectedLevel)
             Slider(
                 value = selectedIndex.toFloat(),
                 onValueChange = { v ->
-                    onRoastLevelChange(DETAIL_ROAST_LEVELS[v.roundToInt().coerceIn(DETAIL_ROAST_LEVELS.indices)])
+                    onRoastLevelChange(RoastLevels.ALL[v.roundToInt().coerceIn(RoastLevels.ALL.indices)])
                 },
-                valueRange = 0f..DETAIL_ROAST_LEVELS.lastIndex.toFloat(),
-                steps = DETAIL_ROAST_LEVELS.size - 2,
+                valueRange = 0f..RoastLevels.ALL.lastIndex.toFloat(),
+                steps = RoastLevels.ALL.size - 2,
                 modifier = Modifier.fillMaxWidth()
             )
         }

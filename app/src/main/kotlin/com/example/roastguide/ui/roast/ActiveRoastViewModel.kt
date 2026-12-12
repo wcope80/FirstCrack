@@ -6,6 +6,7 @@ import com.example.roastguide.data.RoastRepository
 import com.example.roastguide.data.TemperatureUnit
 import com.example.roastguide.data.local.RoastSessionEntity
 import com.example.roastguide.data.local.TemperatureReadingEntity
+import com.example.roastguide.domain.roast.RoastLevels
 import com.example.roastguide.domain.roast.RoastPlan
 import com.example.roastguide.domain.roast.parseTargetDurationSeconds
 import kotlinx.coroutines.Job
@@ -45,7 +46,7 @@ data class ActiveRoastUiState(
     val targetTimeInput: String = "",
     val targetCurveExponent: Double = RoastPlan.DEFAULT_CURVE_EXPONENT,
     val turningPointTempInput: String = "",
-    val roastLevel: String = "Medium",
+    val roastLevel: String = RoastLevels.DEFAULT,
     val notes: String = "",
     val recordings: List<TempEntry> = emptyList(),
     val markNextReadingAsFirstCrack: Boolean = false,
@@ -218,7 +219,7 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
     }
 
     fun updateRoastLevel(level: String) {
-        _uiState.update { it.copy(roastLevel = level) }
+        _uiState.update { it.copy(roastLevel = RoastLevels.normalize(level)) }
     }
 
     fun updateNotes(notes: String) {
@@ -306,7 +307,7 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
                     beanName = state.beanName,
                     roastDate = System.currentTimeMillis(),
                     durationSeconds = state.elapsedSeconds,
-                    roastLevel = state.roastLevel,
+                    roastLevel = RoastLevels.normalize(state.roastLevel),
                     notes = state.notes,
                     firstCrackSeconds = null,
                     chargeTempF = state.chargeTempInput.toDoubleOrNull()?.let {

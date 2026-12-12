@@ -20,6 +20,7 @@ import com.example.roastguide.R
 import com.example.roastguide.data.ExportService
 import com.example.roastguide.data.RoastRepository
 import com.example.roastguide.data.local.RoastSessionEntity
+import com.example.roastguide.domain.roast.RoastLevels
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -171,7 +172,7 @@ private fun RoastSessionCard(
                 )
                 AssistChip(
                     onClick = {},
-                    label = { Text(session.roastLevel) }
+                    label = { Text(RoastLevels.display(session.roastLevel)) }
                 )
             }
             Spacer(Modifier.height(4.dp))

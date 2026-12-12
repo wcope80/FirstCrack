@@ -24,6 +24,60 @@ class RoastPlanTest {
     }
 
     @Test
+    fun `buildProvisional uses half the charge as the turning point`() {
+        val plan = RoastPlan.buildProvisional(
+            chargeTempF = 330.0,
+            targetTimeSec = 360,
+            targetTempF = 400.0,
+            curveExponent = 2.2
+        )!!
+
+        assertEquals(RoastPlan.DEFAULT_PROVISIONAL_TP_TIME_SEC, plan.anchorTimeSec)
+        assertEquals(165.0, plan.anchorTempF, delta)
+        assertEquals(360, plan.targetTimeSec)
+        assertEquals(400.0, plan.targetTempF, delta)
+        assertEquals(2.2, plan.curveExponent, delta)
+    }
+
+    @Test
+    fun `buildProvisional rejects unusable charge and targets and clamps the exponent`() {
+        assertNull(RoastPlan.buildProvisional(null, 360, 400.0))
+        assertNull(RoastPlan.buildProvisional(0.0, 360, 400.0))
+        assertNull(RoastPlan.buildProvisional(-330.0, 360, 400.0))
+        assertNull(RoastPlan.buildProvisional(Double.NaN, 360, 400.0))
+        assertNull(RoastPlan.buildProvisional(330.0, null, 400.0))
+        assertNull(RoastPlan.buildProvisional(330.0, 360, null))
+        assertNull(
+            RoastPlan.buildProvisional(
+                chargeTempF = 330.0,
+                targetTimeSec = RoastPlan.DEFAULT_PROVISIONAL_TP_TIME_SEC,
+                targetTempF = 400.0
+            )
+        )
+        assertNull(
+            RoastPlan.buildProvisional(
+                chargeTempF = 800.0,
+                targetTimeSec = 360,
+                targetTempF = 400.0
+            )
+        )
+        assertEquals(
+            RoastPlan.MAX_CURVE_EXPONENT,
+            RoastPlan.buildProvisional(330.0, 360, 400.0, curveExponent = 9.0)!!.curveExponent,
+            delta
+        )
+    }
+
+    @Test
+    fun `provisionalTurningPointTempF estimates half the charge`() {
+        assertEquals(165.0, RoastPlan.provisionalTurningPointTempF(330.0)!!, delta)
+        assertNull(RoastPlan.provisionalTurningPointTempF(null))
+        assertNull(RoastPlan.provisionalTurningPointTempF(0.0))
+        assertNull(RoastPlan.provisionalTurningPointTempF(-1.0))
+        assertNull(RoastPlan.provisionalTurningPointTempF(Double.POSITIVE_INFINITY))
+    }
+
+    @Test
     fun `build anchors the power curve exactly at turning point and target`() {
         val plan = RoastPlan.build(
             anchorTimeSec = 90,

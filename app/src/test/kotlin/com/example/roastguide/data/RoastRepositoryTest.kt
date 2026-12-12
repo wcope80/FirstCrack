@@ -77,6 +77,26 @@ class RoastRepositoryTest {
     }
 
     @Test
+    fun `editing a legacy roast level persists the current scale value`() = runTest {
+        val legacyId = db.roastDao().insertSession(
+            RoastSessionEntity(
+                beanName = "Legacy",
+                roastDate = 1_000L,
+                durationSeconds = 600,
+                roastLevel = "Dark"
+            )
+        )
+        val legacy = repository.getSessionWithReadingsOnce(legacyId)!!.session
+        assertEquals("Dark", legacy.roastLevel)
+
+        repository.updateSession(legacy.copy(notes = "Edited"))
+
+        val updated = repository.getSessionWithReadingsOnce(legacyId)!!.session
+        assertEquals("Full City+", updated.roastLevel)
+        assertEquals("Edited", updated.notes)
+    }
+
+    @Test
     fun `sessions are ordered newest first and delete cascades readings`() = runTest {
         val olderId = repository.createSession(
             RoastSessionEntity(beanName = "Older", roastDate = 100L, durationSeconds = 500)

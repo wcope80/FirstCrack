@@ -60,7 +60,7 @@ class ExportServiceTest {
 
         assertTrue(content.contains("\"beanName\": \"Kenya AA\""))
         assertTrue(content.contains("\"durationSeconds\": 620"))
-        assertTrue(content.contains("\"roastLevel\": \"Light\""))
+        assertTrue(content.contains("\"roastLevel\": \"Cinnamon\""))
         assertTrue(content.contains("\"notes\": \"Bright\""))
         assertTrue(content.contains("\"preBatchWeightG\": 250.0"))
         assertTrue(content.contains("\"postBatchWeightG\": 212.5"))

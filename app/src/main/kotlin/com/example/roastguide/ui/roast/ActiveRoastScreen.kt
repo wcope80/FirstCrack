@@ -36,23 +36,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.roastguide.R
 import com.example.roastguide.data.RoastRepository
 import com.example.roastguide.data.TemperatureUnit
+import com.example.roastguide.domain.roast.RoastLevels
+import com.example.roastguide.domain.roast.RoastPlan
+import com.example.roastguide.domain.roast.parseTargetDurationSeconds
 import com.example.roastguide.ui.components.TargetCurveSelector
+import com.example.roastguide.ui.components.TargetPlanPreview
 import com.example.roastguide.ui.components.formatTargetCurveExponent
 import com.example.roastguide.ui.components.targetCurveExponentLabel
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-private val ROAST_LEVELS = listOf(
-    "Light",
-    "Light-Medium",
-    "Medium",
-    "Medium-Dark",
-    "Dark",
-    "Vienna",
-    "French",
-    "Italian"
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -298,6 +291,23 @@ private fun SetupContent(
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) { listState.scrollToItem(0) }
+    val previewPlan = remember(
+        uiState.chargeTempInput,
+        uiState.targetTempInput,
+        uiState.targetTimeInput,
+        uiState.targetCurveExponent,
+        unit
+    ) {
+        val chargeTempF = uiState.chargeTempInput.toDoubleOrNull()?.let(unit::toFahrenheit)
+        val targetTempF = uiState.targetTempInput.toDoubleOrNull()?.let(unit::toFahrenheit)
+        val targetTimeSec = parseTargetDurationSeconds(uiState.targetTimeInput)
+        RoastPlan.buildProvisional(
+            chargeTempF = chargeTempF,
+            targetTimeSec = targetTimeSec,
+            targetTempF = targetTempF,
+            curveExponent = uiState.targetCurveExponent
+        )
+    }
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -367,6 +377,15 @@ private fun SetupContent(
                 onExponentChange = onTargetCurveExponentChange,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        previewPlan?.let { plan ->
+            item {
+                TargetPlanPreview(
+                    plan = plan,
+                    unit = unit,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
         item {
             TimerDisplay(
@@ -1088,7 +1107,8 @@ private fun TimerControls(
 
 @Composable
 private fun RoastLevelSelector(selected: String, onSelect: (String) -> Unit) {
-    val selectedIndex = ROAST_LEVELS.indexOf(selected).takeIf { it >= 0 } ?: 2
+    val selectedLevel = RoastLevels.normalize(selected)
+    val selectedIndex = RoastLevels.indexOf(selectedLevel)
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1097,7 +1117,7 @@ private fun RoastLevelSelector(selected: String, onSelect: (String) -> Unit) {
         ) {
             Text("Roast Level", style = MaterialTheme.typography.labelMedium)
             Text(
-                selected,
+                selectedLevel,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
@@ -1106,10 +1126,10 @@ private fun RoastLevelSelector(selected: String, onSelect: (String) -> Unit) {
         Slider(
             value = selectedIndex.toFloat(),
             onValueChange = { value ->
-                onSelect(ROAST_LEVELS[value.roundToInt().coerceIn(ROAST_LEVELS.indices)])
+                onSelect(RoastLevels.ALL[value.roundToInt().coerceIn(RoastLevels.ALL.indices)])
             },
-            valueRange = 0f..ROAST_LEVELS.lastIndex.toFloat(),
-            steps = ROAST_LEVELS.size - 2,
+            valueRange = 0f..RoastLevels.ALL.lastIndex.toFloat(),
+            steps = RoastLevels.ALL.size - 2,
             modifier = Modifier.fillMaxWidth()
         )
         Row(
@@ -1117,12 +1137,12 @@ private fun RoastLevelSelector(selected: String, onSelect: (String) -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                ROAST_LEVELS.first(),
+                RoastLevels.ALL.first(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                ROAST_LEVELS.last(),
+                RoastLevels.ALL.last(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

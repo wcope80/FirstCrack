@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import com.example.roastguide.data.local.RoastWithReadings
 import com.example.roastguide.data.local.firstCrackSeconds
 import com.example.roastguide.data.local.firstCrackTempF
+import com.example.roastguide.domain.roast.RoastLevels
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -86,7 +87,7 @@ class ExportService(private val context: Context) {
             beanName = roast.session.beanName,
             roastDate = displayDateFormat.format(Date(roast.session.roastDate)),
             durationSeconds = roast.session.durationSeconds,
-            roastLevel = roast.session.roastLevel,
+            roastLevel = RoastLevels.display(roast.session.roastLevel),
             notes = roast.session.notes,
             readings = roast.readings.map { reading ->
                 ExportedReading(

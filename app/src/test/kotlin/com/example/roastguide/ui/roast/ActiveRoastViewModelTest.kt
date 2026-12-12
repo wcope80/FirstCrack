@@ -106,7 +106,7 @@ class ActiveRoastViewModelTest {
         assertNull(session.firstCrackTempF)
         assertEquals(1000.0, session.preBatchWeightG ?: 0.0, 0.001)
         assertEquals(850.0, session.postBatchWeightG ?: 0.0, 0.001)
-        assertEquals("Dark", session.roastLevel)
+        assertEquals("Full City+", session.roastLevel)
         assertEquals("First crack logged", session.notes)
         assertEquals(3, dao.readings.size)
         assertTrue(dao.readings.all { it.roastSessionId == session.id })
