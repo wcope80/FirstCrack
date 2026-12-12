@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [RoastSessionEntity::class, TemperatureReadingEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class RoastDatabase : RoomDatabase() {
@@ -122,12 +122,42 @@ abstract class RoastDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Rewrite roast levels saved with the old scale so runtime code no longer needs
+         * legacy aliases. The mapping is intentionally frozen here; migrations must not
+         * follow future changes to the display scale.
+         */
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val legacyMap = mapOf(
+                    "light" to "Cinnamon",
+                    "light-medium" to "City",
+                    "light medium" to "City",
+                    "medium" to "City+",
+                    "medium-dark" to "Full City",
+                    "medium dark" to "Full City",
+                    "dark" to "Full City+",
+                    "vienna" to "Vienna/Light French",
+                    "light french" to "Vienna/Light French",
+                    "french" to "Full French",
+                    "italian" to "Italian"
+                )
+                for ((legacy, current) in legacyMap) {
+                    db.execSQL(
+                        "UPDATE roast_sessions SET roastLevel = ? " +
+                            "WHERE LOWER(TRIM(roastLevel)) = ?",
+                        arrayOf<Any>(current, legacy)
+                    )
+                }
+            }
+        }
+
         fun getInstance(context: Context): RoastDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     RoastDatabase::class.java,
-                    "roast_guide_db"
+                    "first_crack_db"
                 )
                     .addMigrations(
                         MIGRATION_1_2,
@@ -135,7 +165,8 @@ abstract class RoastDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .build()
                 INSTANCE = instance

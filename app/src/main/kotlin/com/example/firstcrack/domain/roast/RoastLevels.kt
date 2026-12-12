@@ -3,10 +3,9 @@ package com.example.firstcrack.domain.roast
 /**
  * Roast level names from Sweet Maria's "Roasting by the Senses" roast card.
  *
- * The legacy names used by older First Crack versions are kept as aliases so
- * unedited roasts still display correctly. New and edited roasts are written
- * to the database with the current label, so these aliases can eventually be
- * removed once no legacy values remain.
+ * Older versions used a different scale. Stored values are rewritten to these labels
+ * once by the database migration (7 -> 8), so runtime normalization only has to handle
+ * current labels, casing, and blank values.
  */
 object RoastLevels {
     val ALL = listOf(
@@ -22,28 +21,11 @@ object RoastLevels {
 
     val DEFAULT = "City+"
 
-    private val LEGACY_ALIASES = mapOf(
-        "light" to "Cinnamon",
-        "light-medium" to "City",
-        "light medium" to "City",
-        "medium" to "City+",
-        "medium-dark" to "Full City",
-        "medium dark" to "Full City",
-        "dark" to "Full City+",
-        "vienna" to "Vienna/Light French",
-        "light french" to "Vienna/Light French",
-        "french" to "Full French",
-        "italian" to "Italian"
-    )
-
     /** Returns the current Sweet Maria's label for a saved or newly selected value. */
     fun normalize(value: String): String {
         val trimmed = value.trim()
         if (trimmed.isEmpty()) return DEFAULT
-
-        ALL.firstOrNull { it.equals(trimmed, ignoreCase = true) }?.let { return it }
-        LEGACY_ALIASES[trimmed.lowercase()]?.let { return it }
-        return trimmed
+        return ALL.firstOrNull { it.equals(trimmed, ignoreCase = true) } ?: trimmed
     }
 
     fun display(value: String): String = normalize(value)

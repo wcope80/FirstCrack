@@ -92,7 +92,7 @@ class ActiveRoastViewModelTest {
 
         viewModel.updatePostBatchWeight("850")
         viewModel.updateNotes("First crack logged")
-        viewModel.updateRoastLevel("Dark")
+        viewModel.updateRoastLevel("Full City+")
         viewModel.saveRoast()
         advanceUntilIdle()
 

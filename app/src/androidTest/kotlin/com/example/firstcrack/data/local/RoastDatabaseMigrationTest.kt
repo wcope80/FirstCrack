@@ -32,7 +32,7 @@ class RoastDatabaseMigrationTest {
     }
 
     @Test
-    fun migrate1To7_preservesSessionAndAddsColumns() {
+    fun migrate1To8_preservesSessionAndAddsColumns() {
         createOldDatabase(
             version = 1,
             schema = listOf(V1_SESSION_TABLE, V1_READING_TABLE, READING_INDEX)
@@ -54,7 +54,7 @@ class RoastDatabaseMigrationTest {
         val db = openMigratedDatabase()
         db.openHelper.writableDatabase.query(
             "SELECT beanName, firstCrackSeconds, chargeTempF, preBatchWeightG, " +
-                "targetDropTempF, targetDurationSeconds, targetCurveExponent " +
+                "targetDropTempF, targetDurationSeconds, targetCurveExponent, roastLevel " +
                 "FROM roast_sessions WHERE id = 1"
         ).use { cursor ->
             assertTrue(cursor.moveToFirst())
@@ -65,6 +65,7 @@ class RoastDatabaseMigrationTest {
             assertTrue(cursor.isNull(4))
             assertTrue(cursor.isNull(5))
             assertEquals(1.85, cursor.getDouble(6), 0.0001)
+            assertEquals("City+", cursor.getString(7))
         }
         db.openHelper.writableDatabase.query(
             "SELECT isFirstCrack FROM temperature_readings WHERE id = 1"
@@ -155,6 +156,47 @@ class RoastDatabaseMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate7To8_normalizesLegacyRoastLevels() {
+        createOldDatabase(
+            version = 7,
+            schema = listOf(V7_SESSION_TABLE, V6_READING_TABLE, READING_INDEX)
+        ) { db ->
+            val levels = listOf(
+                "Light", "Light-Medium", "Medium", "Medium-Dark", "Dark",
+                "Vienna", "French", "Italian", "Custom Roast"
+            )
+            levels.forEachIndexed { index, level ->
+                db.execSQL(
+                    """
+                    INSERT INTO roast_sessions (
+                        id, beanName, roastDate, durationSeconds, roastLevel, notes,
+                        targetDropTempF, targetDurationSeconds, targetCurveExponent
+                    ) VALUES (?, ?, 1000, 600, ?, '', 430.0, 600, 1.85)
+                    """.trimIndent(),
+                    arrayOf<Any>(index + 1L, "Bean $index", level)
+                )
+            }
+        }
+
+        val db = openMigratedDatabase()
+        val expected = listOf(
+            "Cinnamon", "City", "City+", "Full City", "Full City+",
+            "Vienna/Light French", "Full French", "Italian", "Custom Roast"
+        )
+        db.openHelper.writableDatabase.query(
+            "SELECT roastLevel FROM roast_sessions ORDER BY id"
+        ).use { cursor ->
+            var index = 0
+            while (cursor.moveToNext()) {
+                assertEquals(expected[index], cursor.getString(0))
+                index++
+            }
+            assertEquals(expected.size, index)
+        }
+        db.close()
+    }
+
     private fun createOldDatabase(
         version: Int,
         schema: List<String>,
@@ -185,7 +227,8 @@ class RoastDatabaseMigrationTest {
                 RoastDatabase.MIGRATION_3_4,
                 RoastDatabase.MIGRATION_4_5,
                 RoastDatabase.MIGRATION_5_6,
-                RoastDatabase.MIGRATION_6_7
+                RoastDatabase.MIGRATION_6_7,
+                RoastDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()
@@ -273,6 +316,25 @@ class RoastDatabaseMigrationTest {
                 `isFirstCrack` INTEGER NOT NULL DEFAULT 0,
                 FOREIGN KEY(`roastSessionId`) REFERENCES `roast_sessions`(`id`)
                     ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """
+
+        const val V7_SESSION_TABLE = """
+            CREATE TABLE IF NOT EXISTS `roast_sessions` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `beanName` TEXT NOT NULL,
+                `roastDate` INTEGER NOT NULL,
+                `durationSeconds` INTEGER NOT NULL,
+                `roastLevel` TEXT NOT NULL,
+                `notes` TEXT NOT NULL,
+                `firstCrackSeconds` INTEGER,
+                `chargeTempF` REAL,
+                `firstCrackTempF` REAL,
+                `preBatchWeightG` REAL,
+                `postBatchWeightG` REAL,
+                `targetDropTempF` REAL,
+                `targetDurationSeconds` INTEGER,
+                `targetCurveExponent` REAL NOT NULL DEFAULT 1.85
             )
         """
 

@@ -35,7 +35,7 @@ class ExportServiceTest {
                 beanName = "Kenya AA",
                 roastDate = 1_700_000_000_000L,
                 durationSeconds = 620,
-                roastLevel = "Light",
+                roastLevel = "Cinnamon",
                 notes = "Bright",
                 preBatchWeightG = 250.0,
                 postBatchWeightG = 212.5,

@@ -727,11 +727,7 @@ private fun TemperatureCurveChart(
             val totalMinutes = maxTime / 60f
             val tickCount = 4
             val tickSpacing = totalMinutes / tickCount
-            val decimals = when {
-                tickSpacing >= 1f -> 0
-                tickSpacing >= 0.1f -> 1
-                else -> 2
-            }
+            val decimals = axisLabelDecimals(tickSpacing)
             val axisPaint = Paint().apply {
                 color = gridColor.copy(alpha = 0.8f).toArgb()
                 textSize = 10.sp.toPx()
@@ -741,7 +737,7 @@ private fun TemperatureCurveChart(
                 val fraction = i.toFloat() / tickCount
                 val x = fraction * width
                 val minutes = totalMinutes * fraction
-                val label = String.format(Locale.US, "%.${decimals}f", minutes) +
+                val label = formatAxisMinutes(minutes, decimals) +
                     if (i == tickCount) " min" else ""
                 axisPaint.textAlign = when (i) {
                     0 -> Paint.Align.LEFT

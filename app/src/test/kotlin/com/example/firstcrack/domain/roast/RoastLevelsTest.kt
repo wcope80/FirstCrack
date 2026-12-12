@@ -23,29 +23,11 @@ class RoastLevelsTest {
     }
 
     @Test
-    fun `legacy roast levels map to the new scale`() {
-        val expected = mapOf(
-            "Light" to "Cinnamon",
-            "Light-Medium" to "City",
-            "Medium" to "City+",
-            "Medium-Dark" to "Full City",
-            "Dark" to "Full City+",
-            "Vienna" to "Vienna/Light French",
-            "French" to "Full French",
-            "Italian" to "Italian"
-        )
-
-        expected.forEach { (legacy, current) ->
-            assertEquals(current, RoastLevels.normalize(legacy))
-            assertEquals(current, RoastLevels.display(legacy))
-        }
-    }
-
-    @Test
     fun `current labels are case insensitive and preserved`() {
         assertEquals("City+", RoastLevels.normalize("city+"))
         assertEquals("Vienna/Light French", RoastLevels.normalize("vienna/light french"))
         assertEquals("Full French", RoastLevels.normalize("FULL FRENCH"))
+        assertEquals("Italian", RoastLevels.normalize("italian"))
     }
 
     @Test
