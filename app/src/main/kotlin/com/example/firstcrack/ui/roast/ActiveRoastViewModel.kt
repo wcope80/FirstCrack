@@ -2,6 +2,7 @@ package com.example.firstcrack.ui.roast
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.firstcrack.data.AppPreferences
 import com.example.firstcrack.data.RoastRepository
 import com.example.firstcrack.data.TemperatureUnit
 import com.example.firstcrack.data.local.RoastSessionEntity
@@ -65,7 +66,11 @@ data class ActiveRoastUiState(
     val firstCrackEntry: TempEntry? get() = recordings.firstOrNull { it.isFirstCrack }
 }
 
-class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel() {
+class ActiveRoastViewModel(
+    private val repository: RoastRepository,
+    private val rorToleranceFraction: Double = 0.15,
+    private val rorToleranceFloorFPerMin: Double = 2.0
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ActiveRoastUiState())
     val uiState: StateFlow<ActiveRoastUiState> = _uiState.asStateFlow()
@@ -200,7 +205,9 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
             currentTimeSec = latest.timestampSeconds,
             currentTempF = latest.temperatureF,
             actualRorFPerMin = actualRor,
-            toleranceFraction = planToleranceFraction
+            toleranceFraction = planToleranceFraction,
+            rorToleranceFraction = rorToleranceFraction,
+            rorToleranceFloorFPerMin = rorToleranceFloorFPerMin
         )
         return RoastFeedbackUi(
             status = fb.status,

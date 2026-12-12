@@ -24,6 +24,8 @@ fun MainNavigation(
     val countdownBeepsEnabled by appPreferences.countdownBeepsEnabled.collectAsStateWithLifecycle()
     val temperatureUnit by appPreferences.temperatureUnit.collectAsStateWithLifecycle()
     val planTolerancePercent by appPreferences.planTolerancePercent.collectAsStateWithLifecycle()
+    val rorToleranceFraction by appPreferences.rorToleranceFraction.collectAsStateWithLifecycle()
+    val rorToleranceFloorFPerMin by appPreferences.rorToleranceFloorFPerMin.collectAsStateWithLifecycle()
 
     NavDisplay(
         backStack = backStack,
@@ -35,6 +37,8 @@ fun MainNavigation(
                     countdownBeepsEnabled = countdownBeepsEnabled,
                     temperatureUnit = temperatureUnit,
                     planTolerancePercent = planTolerancePercent,
+                    rorToleranceFraction = rorToleranceFraction as Double,
+                    rorToleranceFloorFPerMin = rorToleranceFloorFPerMin as Double,
                     onRoastSaved = { sessionId ->
                         backStack.add(RoastDetail(sessionId))
                     },

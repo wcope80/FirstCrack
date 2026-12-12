@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.firstcrack.R
+import com.example.firstcrack.data.AppPreferences
 import com.example.firstcrack.data.RoastRepository
 import com.example.firstcrack.data.TemperatureUnit
 import com.example.firstcrack.domain.roast.RoastLevels
@@ -54,11 +55,13 @@ fun ActiveRoastScreen(
     countdownBeepsEnabled: Boolean,
     temperatureUnit: TemperatureUnit,
     planTolerancePercent: Float,
+    rorToleranceFraction: Double,
+    rorToleranceFloorFPerMin: Double,
     onRoastSaved: (Long) -> Unit,
     onViewHistory: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: ActiveRoastViewModel = viewModel { ActiveRoastViewModel(repository) }
+    viewModel: ActiveRoastViewModel = viewModel { ActiveRoastViewModel(repository, rorToleranceFraction, rorToleranceFloorFPerMin) }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val sessions by repository.getAllSessions().collectAsStateWithLifecycle(initialValue = emptyList())

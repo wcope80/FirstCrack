@@ -44,6 +44,8 @@ fun SettingsScreen(
     val countdownBeepsEnabled by appPreferences.countdownBeepsEnabled.collectAsStateWithLifecycle()
     val temperatureUnit by appPreferences.temperatureUnit.collectAsStateWithLifecycle()
     val planTolerancePercent by appPreferences.planTolerancePercent.collectAsStateWithLifecycle()
+    val rorToleranceFraction by appPreferences.rorToleranceFraction.collectAsStateWithLifecycle()
+    val rorToleranceFloorFPerMin by appPreferences.rorToleranceFloorFPerMin.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = modifier,
@@ -171,6 +173,35 @@ fun SettingsScreen(
                         value = planTolerancePercent,
                         onValueChange = { appPreferences.setPlanTolerancePercent(it) },
                         valueRange = AppPreferences.MIN_PLAN_TOLERANCE_PERCENT..AppPreferences.MAX_PLAN_TOLERANCE_PERCENT
+                    )
+                }
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "ROR tolerance",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Default: fraction = 0.15 (±2.0°F/min floor)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "ROR is within tolerance when |actual ROR - plan ROR| ≤ max(floor, fraction × |plan ROR|).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

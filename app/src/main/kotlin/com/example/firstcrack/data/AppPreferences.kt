@@ -66,13 +66,43 @@ class AppPreferences(context: Context) {
         _planTolerancePercent.value = clamped
     }
 
+    private val _rorToleranceFraction = MutableStateFlow(
+        prefs.getFloat(KEY_ROR_TOLERANCE_FRACTION, DEFAULT_ROR_TOLERANCE_FRACTION.toFloat())
+    )
+    val rorToleranceFraction: StateFlow<Float> = _rorToleranceFraction.asStateFlow()
+
+    fun setRorToleranceFraction(fraction: Float) {
+        val clamped = fraction.coerceIn(MIN_ROR_TOLERANCE_FRACTION, MAX_ROR_TOLERANCE_FRACTION)
+        prefs.edit().putFloat(KEY_ROR_TOLERANCE_FRACTION, clamped).apply()
+        _rorToleranceFraction.value = clamped
+    }
+
+    private val _rorToleranceFloorFPerMin = MutableStateFlow(
+        prefs.getFloat(KEY_ROR_TOLERANCE_FLOOR_F_PER_MIN, DEFAULT_ROR_TOLERANCE_FLOOR_F_PER_MIN.toFloat())
+    )
+    val rorToleranceFloorFPerMin: StateFlow<Float> = _rorToleranceFloorFPerMin.asStateFlow()
+
+    fun setRorToleranceFloorFPerMin(floor: Float) {
+        val clamped = floor.coerceIn(MIN_ROR_TOLERANCE_FLOOR_F_PER_MIN, MAX_ROR_TOLERANCE_FLOOR_F_PER_MIN)
+        prefs.edit().putFloat(KEY_ROR_TOLERANCE_FLOOR_F_PER_MIN, clamped).apply()
+        _rorToleranceFloorFPerMin.value = clamped
+    }
+
     companion object {
         private const val PREFS_NAME = "app_settings"
         private const val KEY_COUNTDOWN_BEEPS = "countdown_beeps_enabled"
         private const val KEY_TEMPERATURE_UNIT = "temperature_unit"
         private const val KEY_PLAN_TOLERANCE_PERCENT = "plan_tolerance_percent"
+        private const val KEY_ROR_TOLERANCE_FRACTION = "ror_tolerance_fraction"
+        private const val KEY_ROR_TOLERANCE_FLOOR_F_PER_MIN = "ror_tolerance_floor_f_per_min"
         const val DEFAULT_PLAN_TOLERANCE_PERCENT = 7.5f
         const val MIN_PLAN_TOLERANCE_PERCENT = 2f
         const val MAX_PLAN_TOLERANCE_PERCENT = 15f
+        const val DEFAULT_ROR_TOLERANCE_FRACTION: Float = 0.15f
+        const val MIN_ROR_TOLERANCE_FRACTION: Float = 0.05f
+        const val MAX_ROR_TOLERANCE_FRACTION: Float = 0.30f
+        const val DEFAULT_ROR_TOLERANCE_FLOOR_F_PER_MIN: Float = 2.0f
+        const val MIN_ROR_TOLERANCE_FLOOR_F_PER_MIN: Float = 1.0f
+        const val MAX_ROR_TOLERANCE_FLOOR_F_PER_MIN: Float = 5.0f
     }
 }
