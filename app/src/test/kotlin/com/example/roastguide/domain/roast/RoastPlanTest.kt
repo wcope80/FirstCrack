@@ -227,26 +227,74 @@ class RoastPlanTest {
     }
 
     @Test
-    fun `feedback reports delta and tolerance band`() {
+    fun `feedback classifies the full status matrix`() {
         val plan = RoastPlan.build(60, 200.0, 660, 440.0)!!
-        val onPlan = RoastPlan.feedback(plan, 360, plan.tempAt(360), 20.0, toleranceFraction = 0.075)
-        assertEquals(0.0, onPlan.tempDeltaF, 1e-6)
-        assertTrue(onPlan.withinTolerance)
-        assertEquals(plan.rorAt(360), onPlan.planRorFPerMin, 1e-6)
-        assertEquals(20.0, onPlan.actualRorFPerMin!!, delta)
-
+        val time = 360
+        val planTemp = plan.tempAt(time)
+        val planRor = plan.rorAt(time)
         val rise = 240.0
-        val above = RoastPlan.feedback(plan, 360, plan.tempAt(360) + rise * 0.10, null)
-        assertTrue(above.tempDeltaF > 0)
-        assertFalse(above.withinTolerance)
-        assertNull(above.actualRorFPerMin)
+        val below = planTemp - rise * 0.10
+        val above = planTemp + rise * 0.10
+        val rorHigh = planRor + 10.0
+        val rorLow = planRor - 10.0
+        val rorNear = planRor + 0.5
 
-        val below = RoastPlan.feedback(plan, 360, plan.tempAt(360) - rise * 0.10, 15.0)
+        fun status(temp: Double, ror: Double?) =
+            RoastPlan.feedback(plan, time, temp, ror).status
+
+        assertEquals(RoastPlan.PlanStatus.INSUFFICIENT_DATA, status(planTemp, null))
+        assertEquals(RoastPlan.PlanStatus.ON_PLAN, status(planTemp, planRor))
+        assertEquals(RoastPlan.PlanStatus.ROR_HIGH, status(planTemp, rorHigh))
+        assertEquals(RoastPlan.PlanStatus.ROR_LOW, status(planTemp, rorLow))
+        assertEquals(RoastPlan.PlanStatus.CATCHING_UP, status(below, rorHigh))
+        assertEquals(RoastPlan.PlanStatus.FALLING_BEHIND, status(below, rorLow))
+        assertEquals(RoastPlan.PlanStatus.HOLDING_BELOW, status(below, rorNear))
+        assertEquals(RoastPlan.PlanStatus.COOLING_BACK, status(above, rorLow))
+        assertEquals(RoastPlan.PlanStatus.RUNNING_HOT, status(above, rorHigh))
+        assertEquals(RoastPlan.PlanStatus.HOLDING_ABOVE, status(above, rorNear))
+    }
+
+    @Test
+    fun `feedback reports deltas and tolerance flags`() {
+        val plan = RoastPlan.build(60, 200.0, 660, 440.0)!!
+        val time = 360
+        val planTemp = plan.tempAt(time)
+        val planRor = plan.rorAt(time)
+        val rise = 240.0
+
+        val onPlan = RoastPlan.feedback(plan, time, planTemp, planRor, toleranceFraction = 0.075)
+        assertEquals(0.0, onPlan.tempDeltaF, 1e-6)
+        assertEquals(planRor, onPlan.planRorFPerMin, 1e-6)
+        assertEquals(0.0, onPlan.rorDeltaFPerMin!!, 1e-6)
+        assertTrue(onPlan.tempWithinTolerance)
+        assertTrue(onPlan.rorWithinTolerance)
+        assertTrue(onPlan.withinTolerance)
+        assertEquals(RoastPlan.PlanStatus.ON_PLAN, onPlan.status)
+
+        val below = RoastPlan.feedback(plan, time, planTemp - rise * 0.10, planRor + 10.0)
         assertTrue(below.tempDeltaF < 0)
+        assertTrue(below.rorDeltaFPerMin!! > 0)
+        assertFalse(below.tempWithinTolerance)
         assertFalse(below.withinTolerance)
 
-        val edgeInside = RoastPlan.feedback(plan, 360, plan.tempAt(360) + rise * 0.05, 18.0, 0.075)
-        assertTrue(edgeInside.withinTolerance)
+        val edgeInside = RoastPlan.feedback(plan, time, planTemp + rise * 0.05, planRor + 1.0, 0.075)
+        assertTrue(edgeInside.tempWithinTolerance)
+        assertTrue(edgeInside.rorWithinTolerance)
         assertTrue(abs(edgeInside.tempDeltaF) <= rise * 0.075 + 1e-9)
+        assertEquals(RoastPlan.PlanStatus.ON_PLAN, edgeInside.status)
+    }
+
+    @Test
+    fun `ror tolerance uses an absolute floor near drop`() {
+        val plan = RoastPlan.build(60, 200.0, 660, 440.0)!!
+        val nearDrop = 655
+        val planRor = plan.rorAt(nearDrop)
+        assertTrue(planRor < 2.0)
+
+        // A 1.5°F/min difference is inside the 2°F/min floor even though it is a large
+        // fraction of the tiny planned ROR near drop.
+        val feedback = RoastPlan.feedback(plan, nearDrop, plan.tempAt(nearDrop), planRor + 1.5)
+        assertTrue(feedback.rorWithinTolerance)
+        assertEquals(RoastPlan.PlanStatus.ON_PLAN, feedback.status)
     }
 }

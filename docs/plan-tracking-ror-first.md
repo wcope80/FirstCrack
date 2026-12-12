@@ -1,6 +1,6 @@
 # Feature Plan: ROR-First Plan Tracking
 
-**Status:** Planned — not implemented  
+**Status:** Implemented (Phase A/B/C: status model, smoothing, live card)  
 **Created:** 2026-12-06  
 **Depends on:** Phase 1 target power curve, Phase 2 per-roast curve exponent
 
@@ -284,12 +284,12 @@ Cover the full status matrix:
 
 ## Open Decisions
 
-1. Should **On plan** require both temp and ROR to be within tolerance? Recommended: yes.
-2. Are the proposed status labels clear enough?
-3. Is `15% + 2°F/min floor` the right ROR tolerance?
-4. Is a 3-reading slope the right smoothing window?
-5. Should ROR tolerance become a Settings option immediately, or wait until real-use feedback?
-6. Should the card include a short action hint, e.g. “Reduce heat slightly,” or stay descriptive?
+1. **On plan** requires both temp and ROR to be within tolerance. (Confirmed: yes.)
+2. Status labels follow the table above; adjust later from real-use feedback.
+3. ROR tolerance = `max(2°F/min, 15% of plan ROR)`. (Confirmed.)
+4. ROR smoothing uses a 3-reading slope with a last-interval fallback. (Confirmed.)
+5. ROR tolerance stays derived for now; expose it in Settings only if needed later.
+6. The card stays descriptive for now; no action hint.
 
 ## Acceptance Criteria
 

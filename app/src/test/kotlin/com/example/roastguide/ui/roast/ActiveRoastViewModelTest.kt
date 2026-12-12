@@ -6,6 +6,7 @@ import com.example.roastguide.data.local.RoastDao
 import com.example.roastguide.data.local.RoastSessionEntity
 import com.example.roastguide.data.local.RoastWithReadings
 import com.example.roastguide.data.local.TemperatureReadingEntity
+import com.example.roastguide.domain.roast.RoastPlan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -276,7 +277,8 @@ class ActiveRoastViewModelTest {
         val tpFeedback = viewModel.uiState.value.roastFeedback
         assertNotNull(tpFeedback)
         assertNull(tpFeedback!!.actualRorFPerMin)
-        assertTrue(tpFeedback.withinTolerance)
+        assertEquals(RoastPlan.PlanStatus.INSUFFICIENT_DATA, tpFeedback.status)
+        assertFalse(tpFeedback.withinTolerance)
         assertEquals(0.0, tpFeedback.tempDeltaF, 0.5)
 
         advanceTimeBy(60_000)
@@ -319,24 +321,107 @@ class ActiveRoastViewModelTest {
         viewModel.markTurningPoint()
         advanceTimeBy(60_000)
         runCurrent()
-        viewModel.updateTempInput("320")
+        viewModel.updateTempInput("270")
         viewModel.recordTemperature()
 
         val initial = viewModel.uiState.value.roastFeedback
         assertNotNull(initial)
+        assertFalse(initial!!.tempWithinTolerance)
 
         viewModel.setPlanTolerancePercent(2f)
         val tight = viewModel.uiState.value.roastFeedback
         assertNotNull(tight)
-        assertEquals(initial!!.tempDeltaF, tight!!.tempDeltaF, 1e-6)
+        assertEquals(initial.tempDeltaF, tight!!.tempDeltaF, 1e-6)
         assertEquals(initial.actualRorFPerMin!!, tight.actualRorFPerMin!!, 1e-6)
+        assertFalse(tight.tempWithinTolerance)
 
         viewModel.setPlanTolerancePercent(15f)
         val loose = viewModel.uiState.value.roastFeedback
         assertNotNull(loose)
         assertEquals(initial.tempDeltaF, loose!!.tempDeltaF, 1e-6)
-        // Wider tolerance should not make an on-plan reading off-plan
-        assertTrue(!tight.withinTolerance || loose.withinTolerance)
+        assertTrue(loose.tempWithinTolerance)
+        // ROR is still well above plan, so a wider temp band must not report On plan.
+        assertFalse(loose.rorWithinTolerance)
+        assertEquals(RoastPlan.PlanStatus.ROR_HIGH, loose.status)
+        assertFalse(loose.withinTolerance)
+        viewModel.pauseTimer()
+    }
+
+    @Test
+    fun `smoothed ror uses the last three readings`() = runTest(dispatcher) {
+        val viewModel = ActiveRoastViewModel(RoastRepository(FakeRoastDao()))
+        viewModel.updateTargetTime("10:00")
+        viewModel.updateTargetTemp("430")
+        viewModel.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.updateTurningPointTemp("200")
+        viewModel.markTurningPoint()
+
+        advanceTimeBy(60_000)
+        runCurrent()
+        viewModel.updateTempInput("300")
+        viewModel.recordTemperature()
+
+        advanceTimeBy(60_000)
+        runCurrent()
+        viewModel.updateTempInput("340")
+        viewModel.recordTemperature()
+
+        advanceTimeBy(60_000)
+        runCurrent()
+        viewModel.updateTempInput("360")
+        viewModel.recordTemperature()
+
+        val feedback = viewModel.uiState.value.roastFeedback
+        assertNotNull(feedback)
+        // Last three readings span 120s and rise 60°F => 30°F/min.
+        assertEquals(30.0, feedback!!.actualRorFPerMin!!, 1e-6)
+        viewModel.pauseTimer()
+    }
+
+    @Test
+    fun `smoothed ror falls back to the last interval with two readings`() = runTest(dispatcher) {
+        val viewModel = ActiveRoastViewModel(RoastRepository(FakeRoastDao()))
+        viewModel.updateTargetTime("10:00")
+        viewModel.updateTargetTemp("430")
+        viewModel.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.updateTurningPointTemp("200")
+        viewModel.markTurningPoint()
+
+        advanceTimeBy(60_000)
+        runCurrent()
+        viewModel.updateTempInput("260")
+        viewModel.recordTemperature()
+
+        val feedback = viewModel.uiState.value.roastFeedback
+        assertNotNull(feedback)
+        assertEquals(60.0, feedback!!.actualRorFPerMin!!, 1e-6)
+        viewModel.pauseTimer()
+    }
+
+    @Test
+    fun `duplicate timestamps do not produce an invalid ror`() = runTest(dispatcher) {
+        val viewModel = ActiveRoastViewModel(RoastRepository(FakeRoastDao()))
+        viewModel.updateTargetTime("10:00")
+        viewModel.updateTargetTemp("430")
+        viewModel.startTimer()
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.updateTurningPointTemp("200")
+        viewModel.markTurningPoint()
+
+        viewModel.updateTempInput("220")
+        viewModel.recordTemperature()
+        viewModel.updateTempInput("240")
+        viewModel.recordTemperature()
+
+        val feedback = viewModel.uiState.value.roastFeedback
+        assertNotNull(feedback)
+        assertNull(feedback!!.actualRorFPerMin)
+        assertEquals(RoastPlan.PlanStatus.INSUFFICIENT_DATA, feedback.status)
         viewModel.pauseTimer()
     }
 }

@@ -24,11 +24,16 @@ data class TempEntry(
 )
 
 data class RoastFeedbackUi(
+    val status: RoastPlan.PlanStatus,
     val tempDeltaF: Double,
     val actualRorFPerMin: Double?,
     val planRorFPerMin: Double,
-    val withinTolerance: Boolean
-)
+    val rorDeltaFPerMin: Double?,
+    val tempWithinTolerance: Boolean,
+    val rorWithinTolerance: Boolean
+) {
+    val withinTolerance: Boolean get() = status == RoastPlan.PlanStatus.ON_PLAN
+}
 
 /** The active roast moves through three stages: setup, roasting, then cooling/finish. */
 enum class RoastStage { SETUP, ROASTING, FINISHING }
@@ -189,10 +194,7 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
         ) ?: return null
 
         val latest = recordings.last()
-        val prev = recordings.getOrNull(recordings.lastIndex - 1)
-        val actualRor = prev?.let {
-            RoastPlan.actualRorFPerMin(it.timestampSeconds, it.temperatureF, latest.timestampSeconds, latest.temperatureF)
-        }
+        val actualRor = smoothedRor(recordings)
         val fb = RoastPlan.feedback(
             plan = plan,
             currentTimeSec = latest.timestampSeconds,
@@ -201,11 +203,39 @@ class ActiveRoastViewModel(private val repository: RoastRepository) : ViewModel(
             toleranceFraction = planToleranceFraction
         )
         return RoastFeedbackUi(
+            status = fb.status,
             tempDeltaF = fb.tempDeltaF,
             actualRorFPerMin = fb.actualRorFPerMin,
             planRorFPerMin = fb.planRorFPerMin,
-            withinTolerance = fb.withinTolerance
+            rorDeltaFPerMin = fb.rorDeltaFPerMin,
+            tempWithinTolerance = fb.tempWithinTolerance,
+            rorWithinTolerance = fb.rorWithinTolerance
         )
+    }
+
+    /**
+     * ROR across the last three readings to keep a single noisy interval from flipping the
+     * status. Falls back to the last interval when only two readings exist, or when the
+     * wider span has duplicate timestamps, and returns null when no valid span exists.
+     */
+    private fun smoothedRor(recordings: List<TempEntry>): Double? {
+        if (recordings.size < 2) return null
+        val latest = recordings.last()
+        val prev = recordings[recordings.lastIndex - 1]
+        val fallback = RoastPlan.actualRorFPerMin(
+            prev.timestampSeconds,
+            prev.temperatureF,
+            latest.timestampSeconds,
+            latest.temperatureF
+        )
+        if (recordings.size < 3) return fallback
+        val oldest = recordings[recordings.lastIndex - 2]
+        return RoastPlan.actualRorFPerMin(
+            oldest.timestampSeconds,
+            oldest.temperatureF,
+            latest.timestampSeconds,
+            latest.temperatureF
+        ) ?: fallback
     }
 
     fun updateTurningPointTemp(temp: String) {

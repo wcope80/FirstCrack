@@ -98,12 +98,31 @@ object RoastPlan {
         }
     }
 
+    enum class PlanStatus {
+        ON_PLAN,
+        CATCHING_UP,
+        COOLING_BACK,
+        HOLDING_BELOW,
+        HOLDING_ABOVE,
+        FALLING_BEHIND,
+        RUNNING_HOT,
+        ROR_HIGH,
+        ROR_LOW,
+        INSUFFICIENT_DATA
+    }
+
     data class Feedback(
+        val status: PlanStatus,
         val tempDeltaF: Double, // actual - plan (positive = above curve)
         val actualRorFPerMin: Double?,
         val planRorFPerMin: Double,
-        val withinTolerance: Boolean
-    )
+        val rorDeltaFPerMin: Double?,
+        val tempWithinTolerance: Boolean,
+        val rorWithinTolerance: Boolean
+    ) {
+        val withinTolerance: Boolean get() = status == PlanStatus.ON_PLAN
+        val gapRateFPerMin: Double? get() = rorDeltaFPerMin
+    }
 
     /** Clamp an exponent to the supported range; non-finite values fall back to the default. */
     fun sanitizeCurveExponent(value: Double): Double =
@@ -174,26 +193,75 @@ object RoastPlan {
         return (currTempF - prevTempF) / dt * 60.0
     }
 
+    /** Absolute ROR tolerance floor (°F/min); tiny gaps near drop are not over-interpreted. */
+    const val ROR_TOLERANCE_FLOOR_F_PER_MIN = 2.0
+
+    /** ROR tolerance as a fraction of the planned ROR. */
+    const val ROR_TOLERANCE_FRACTION = 0.15
+
+    /** Minimum ROR difference (°F/min) before a gap is considered closing or growing. */
+    const val TREND_THRESHOLD_FLOOR_F_PER_MIN = 1.0
+
+    /** Trend threshold as a fraction of the planned ROR. */
+    const val TREND_THRESHOLD_FRACTION = 0.03
+
     /**
-     * Compare current state to [plan]. [toleranceFraction] defines the on-track band as a
-     * fraction of the planned temperature rise from anchor to target (default 7.5%).
+     * Compare current state to [plan] with ROR as the primary signal and temperature as
+     * context. [toleranceFraction] defines the on-track temperature band as a fraction of
+     * the planned rise from anchor to target (default 7.5%). [actualRorFPerMin] is expected
+     * to be smoothed by the caller; null means there is not enough data to judge.
      */
     fun feedback(
         plan: Plan,
         currentTimeSec: Int,
         currentTempF: Double,
         actualRorFPerMin: Double?,
-        toleranceFraction: Double = 0.075
+        toleranceFraction: Double = 0.075,
+        rorToleranceFraction: Double = ROR_TOLERANCE_FRACTION,
+        rorToleranceFloorFPerMin: Double = ROR_TOLERANCE_FLOOR_F_PER_MIN,
+        trendThresholdFloorFPerMin: Double = TREND_THRESHOLD_FLOOR_F_PER_MIN
     ): Feedback {
         val planTemp = plan.tempAt(currentTimeSec)
-        val delta = currentTempF - planTemp
+        val tempDelta = currentTempF - planTemp
         val rise = abs(plan.targetTempF - plan.anchorTempF).coerceAtLeast(1.0)
-        val within = abs(delta) <= rise * toleranceFraction
+        val tempWithin = abs(tempDelta) <= rise * toleranceFraction
+
+        val planRor = plan.rorAt(currentTimeSec)
+        val rorDelta = actualRorFPerMin?.let { it - planRor }
+        val rorTolerance = maxOf(
+            rorToleranceFloorFPerMin,
+            abs(planRor) * rorToleranceFraction
+        )
+        val trendThreshold = maxOf(
+            trendThresholdFloorFPerMin,
+            abs(planRor) * TREND_THRESHOLD_FRACTION
+        )
+        val rorWithin = rorDelta != null && abs(rorDelta) <= rorTolerance
+
+        val status = when {
+            actualRorFPerMin == null || rorDelta == null -> PlanStatus.INSUFFICIENT_DATA
+            tempWithin && rorWithin -> PlanStatus.ON_PLAN
+            tempWithin -> if (rorDelta > rorTolerance) PlanStatus.ROR_HIGH else PlanStatus.ROR_LOW
+            tempDelta < 0.0 -> when {
+                rorDelta > trendThreshold -> PlanStatus.CATCHING_UP
+                rorDelta < -trendThreshold -> PlanStatus.FALLING_BEHIND
+                else -> PlanStatus.HOLDING_BELOW
+            }
+            else -> when {
+                rorDelta < -trendThreshold -> PlanStatus.COOLING_BACK
+                rorDelta > trendThreshold -> PlanStatus.RUNNING_HOT
+                else -> PlanStatus.HOLDING_ABOVE
+            }
+        }
+
         return Feedback(
-            tempDeltaF = delta,
+            status = status,
+            tempDeltaF = tempDelta,
             actualRorFPerMin = actualRorFPerMin,
-            planRorFPerMin = plan.rorAt(currentTimeSec),
-            withinTolerance = within
+            planRorFPerMin = planRor,
+            rorDeltaFPerMin = rorDelta,
+            tempWithinTolerance = tempWithin,
+            rorWithinTolerance = rorWithin
         )
     }
 }

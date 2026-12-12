@@ -1203,22 +1203,51 @@ private fun TemperatureEntryCard(entry: TempEntry, unit: TemperatureUnit) {
 
 @Composable
 private fun RoastFeedbackCard(feedback: RoastFeedbackUi, unit: TemperatureUnit) {
-    val deltaDisplay = unit.fromFahrenheit(abs(feedback.tempDeltaF))
-    val deltaText = when {
-        feedback.withinTolerance -> "On plan"
-        feedback.tempDeltaF > 0 -> String.format(Locale.US, "%.1f%s above plan", deltaDisplay, unit.symbol)
-        else -> String.format(Locale.US, "%.1f%s below plan", deltaDisplay, unit.symbol)
+    val status = feedback.status
+    val headline = when (status) {
+        RoastPlan.PlanStatus.ON_PLAN -> "On plan"
+        RoastPlan.PlanStatus.CATCHING_UP -> "Catching up"
+        RoastPlan.PlanStatus.COOLING_BACK -> "Cooling back"
+        RoastPlan.PlanStatus.HOLDING_BELOW -> "Holding below plan"
+        RoastPlan.PlanStatus.HOLDING_ABOVE -> "Holding above plan"
+        RoastPlan.PlanStatus.FALLING_BEHIND -> "Falling behind"
+        RoastPlan.PlanStatus.RUNNING_HOT -> "Running hot"
+        RoastPlan.PlanStatus.ROR_HIGH -> "ROR high"
+        RoastPlan.PlanStatus.ROR_LOW -> "ROR low"
+        RoastPlan.PlanStatus.INSUFFICIENT_DATA -> "At turning point"
     }
-    val statusColor = when {
-        feedback.withinTolerance -> MaterialTheme.colorScheme.tertiary
-        feedback.tempDeltaF > 0 -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.primary
+    val statusColor = when (status) {
+        RoastPlan.PlanStatus.ON_PLAN -> MaterialTheme.colorScheme.tertiary
+        RoastPlan.PlanStatus.CATCHING_UP,
+        RoastPlan.PlanStatus.COOLING_BACK,
+        RoastPlan.PlanStatus.ROR_LOW -> MaterialTheme.colorScheme.primary
+        RoastPlan.PlanStatus.FALLING_BEHIND,
+        RoastPlan.PlanStatus.RUNNING_HOT,
+        RoastPlan.PlanStatus.ROR_HIGH -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    fun convertRor(rorFPerMin: Double?): Double? = rorFPerMin?.let {
+        if (unit == TemperatureUnit.CELSIUS) it / 1.8 else it
     }
 
     fun formatRor(rorFPerMin: Double?): String {
-        if (rorFPerMin == null) return "—"
-        val value = if (unit == TemperatureUnit.CELSIUS) rorFPerMin / 1.8 else rorFPerMin
+        val value = convertRor(rorFPerMin) ?: return "—"
         return String.format(Locale.US, "%.1f%s/min", value, unit.symbol)
+    }
+
+    fun formatRorDelta(rorDeltaFPerMin: Double?): String {
+        val value = convertRor(rorDeltaFPerMin) ?: return "—"
+        return String.format(Locale.US, "%+.1f%s/min", value, unit.symbol)
+    }
+
+    val deltaDisplay = unit.fromFahrenheit(abs(feedback.tempDeltaF))
+    val tempText = when {
+        abs(feedback.tempDeltaF) < 0.05 -> "Temp: on plan"
+        feedback.tempDeltaF > 0 ->
+            String.format(Locale.US, "Temp: %.1f%s above plan", deltaDisplay, unit.symbol)
+        else ->
+            String.format(Locale.US, "Temp: %.1f%s below plan", deltaDisplay, unit.symbol)
     }
 
     Card(
@@ -1239,16 +1268,31 @@ private fun RoastFeedbackCard(feedback: RoastFeedbackUi, unit: TemperatureUnit) 
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = deltaText,
+                text = headline,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Bold,
                 color = statusColor
             )
-            Text(
-                text = "ROR now: ${formatRor(feedback.actualRorFPerMin)}  •  Plan ROR: ${formatRor(feedback.planRorFPerMin)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (status == RoastPlan.PlanStatus.INSUFFICIENT_DATA) {
+                Text(
+                    text = "Record another temperature to start ROR tracking.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = "ROR: ${formatRor(feedback.actualRorFPerMin)}" +
+                        "  •  Plan: ${formatRor(feedback.planRorFPerMin)}" +
+                        "  (${formatRorDelta(feedback.rorDeltaFPerMin)})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = tempText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
