@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 
 rem ============================================================
-rem  RoastGuide - Run local unit tests
+rem  First Cracks - Run local unit tests
 rem  Usage: run_tests.bat [--no-pause]
 rem ============================================================
 

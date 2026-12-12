@@ -6,10 +6,10 @@ plugins {
 }
 
 android {
-  namespace = "com.example.roastguide"
+  namespace = "com.example.firstcracks"
   compileSdk = 36
   defaultConfig {
-    applicationId = "com.example.roastguide"
+    applicationId = "com.example.firstcracks"
     minSdk = 24
     targetSdk = 36
     versionCode = 1

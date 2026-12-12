@@ -209,16 +209,16 @@ Redesign `RoastFeedbackCard`:
 
 ## Files Likely to Change
 
-- `app/src/main/kotlin/com/example/roastguide/domain/roast/RoastPlan.kt`
-- `app/src/main/kotlin/com/example/roastguide/ui/roast/ActiveRoastViewModel.kt`
-- `app/src/main/kotlin/com/example/roastguide/ui/roast/ActiveRoastScreen.kt`
-- `app/src/test/kotlin/com/example/roastguide/domain/roast/RoastPlanTest.kt`
-- `app/src/test/kotlin/com/example/roastguide/ui/roast/ActiveRoastViewModelTest.kt`
+- `app/src/main/kotlin/com/example/firstcracks/domain/roast/RoastPlan.kt`
+- `app/src/main/kotlin/com/example/firstcracks/ui/roast/ActiveRoastViewModel.kt`
+- `app/src/main/kotlin/com/example/firstcracks/ui/roast/ActiveRoastScreen.kt`
+- `app/src/test/kotlin/com/example/firstcracks/domain/roast/RoastPlanTest.kt`
+- `app/src/test/kotlin/com/example/firstcracks/ui/roast/ActiveRoastViewModelTest.kt`
 
 Optional later:
 
-- `app/src/main/kotlin/com/example/roastguide/ui/settings/SettingsScreen.kt`
-- `app/src/main/kotlin/com/example/roastguide/data/AppPreferences.kt`
+- `app/src/main/kotlin/com/example/firstcracks/ui/settings/SettingsScreen.kt`
+- `app/src/main/kotlin/com/example/firstcracks/data/AppPreferences.kt`
   - Add a configurable ROR tolerance if the derived tolerance is not enough.
 
 No database migration is required for the core feature.

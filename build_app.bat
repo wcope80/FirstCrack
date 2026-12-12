@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 
 rem ============================================================
-rem  RoastGuide - Build debug APK
+rem  First Cracks - Build debug APK
 rem  Usage: build_app.bat [--no-pause]
 rem ============================================================
 
