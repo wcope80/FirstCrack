@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 
 rem ============================================================
-rem  First Cracks - Run local unit tests
+rem  First Crack - Run local unit tests
 rem  Usage: run_tests.bat [--no-pause]
 rem ============================================================
 

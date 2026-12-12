@@ -6,10 +6,10 @@ plugins {
 }
 
 android {
-  namespace = "com.example.firstcracks"
+  namespace = "com.example.firstcrack"
   compileSdk = 36
   defaultConfig {
-    applicationId = "com.example.firstcracks"
+    applicationId = "com.example.firstcrack"
     minSdk = 24
     targetSdk = 36
     versionCode = 1

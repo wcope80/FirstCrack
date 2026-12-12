@@ -1,2 +1,2 @@
-# FirstCracks
+# First Crack
 Coffee roasting software
